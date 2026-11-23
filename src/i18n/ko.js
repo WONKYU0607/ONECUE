@@ -145,6 +145,7 @@ export default {
   'tuto.go': '준비 완료를 누르세요.\n양쪽이 다 누르면 판이 시작됩니다.',
   'tuto.free': '이제 마음껏 움직이고 던져 보세요.',
   'tuto.end': '튜토리얼 종료하기',
+  'res.tutoDone': '튜토리얼 완료',
   'res.toRoom': '방으로',
   'res.waitHost': '방장이 다시 시작하기를 기다리는 중…',
   'room.watching': '관전 중',

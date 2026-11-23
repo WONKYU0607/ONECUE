@@ -126,6 +126,22 @@ console.log('튜토리얼 판은 안 끝난다');
     assert(s.p[1].hp !== foe0 || s.p[1].hp === MAXHP, '  상대 체력은 닳는다');
     assert(!s.over, '  상대가 죽어도 판이 안 끝난다');
   }
+  // [stated] 2026-11-23 "3으로" — 1~9단계는 쓰러져도 되살아나고, **마지막 자유 연습(`tutoFree`)에서 쓰러뜨리면 끝**(승리).
+  // 예전엔 폭발로 쓰러질 때만 되살려서 **총알로 쓰러지면 상대가 사라진 채 판도 안 끝나고 멈췄다**
+  {
+    const kill = free => {
+      const s = newState(2, false, false, false);
+      s.tuto = true; s.tutoFree = free ? 1 : 0; s.phase = PH_PLAY; s.clock = 3600;
+      s.p[0].x = s.p[1].x;                  // 같은 열 — 총알만으로 쓰러뜨린다
+      let downs = 0, prev = s.p[1].hp;
+      for (let i = 0; i < 6000 && !s.over; i++){ step(s, IN()); if (s.p[1].hp > prev) downs++; prev = s.p[1].hp; }
+      return { s, downs };
+    };
+    const a = kill(false);
+    assert(!a.s.over && a.downs > 0 && a.s.p[1].hp > 0, `  1~9단계: 총알로 쓰러져도 되살아난다 · 판 안 끝남 (되살아난 ${a.downs}번 · 체력 ${a.s.p[1].hp})`);
+    const b = kill(true);
+    assert(b.s.over && b.s.winner === 1, `  자유 연습: 쓰러뜨리면 판이 끝나고 내가 이긴다 (끝 ${b.s.over} · 승자 ${b.s.winner})`);
+  }
   // 상대가 투척물을 안 쓴다
   const ai = fs.readFileSync('src/game/ai.js', 'utf8');
   assert(/!s\.tuto && THROW_DEF\.some/.test(ai), '  상대는 튜토리얼에서 안 던진다');
@@ -235,7 +251,8 @@ console.log('화면 규칙');
   assert(/hi\.top - 10 - boxH/.test(ui), '  위에 자리가 있으면 위로');
   // **높이를 짐작하면 벗어난다** — 그려진 뒤 실제 높이를 잰다
   assert(/getBoundingClientRect\(\)\.height/.test(ui), '  안내문 높이를 실측한다');
-  assert(/vh - boxH - 12/.test(ui), '  화면을 벗어나지 않는다');
+  // [stated] **하단바 밑으로도 안 들어간다** (2026-11-23 — 화염병 설명 둘째 줄이 하단바에 가렸다) — 실제 자리는 `e2e-tutobox` 가 잰다
+  assert(/vh - sab - boxH - 12/.test(ui), '  화면(하단바 위)을 벗어나지 않는다');
   // [stated] `.topbox` 는 준비 인원 표시일 뿐 — 진짜 버튼은 `.panelbtn.place`
   assert(/\.panelbtn\.place:not\(\.go\)/.test(ui), "  '이대로 시작' 을 짚는다");
   assert(/\.panelbtn\.place\.go/.test(ui), "  '준비 완료' 를 짚는다");

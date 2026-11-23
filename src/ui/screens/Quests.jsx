@@ -18,7 +18,11 @@ const ALL_KEY = { d: 'q.allD', w: 'q.allW', m: 'q.allM' };
 /** 초를 `분:초` 로. 시간 퀘스트만 이렇게 보여준다 */
 const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-export default function Quests({ onBack }){
+// 빠른 매칭 찾는 단계 문구 (홈 PVP 칸과 같은 열쇠)
+const STAGE = { waking: 'home.sWaking', connecting: 'home.sWaking', retrying: 'home.sWaking',
+                waiting: 'home.sSearch', matched: 'home.sFound', vs: 'home.sFound' };
+
+export default function Quests({ onBack, search }){
   const [tab, setTab] = useState('d');
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(true);
@@ -73,6 +77,15 @@ export default function Quests({ onBack }){
         <span className="title ic"><i className="head-ic q" />{t('q.title')}</span>
         <span className="coin-tag">{off && !(data && data.ok) ? '-' : (data ? data.coin : 0).toLocaleString()}</span>
       </header>
+
+      {/* [stated] **찾는 중에도 퀘스트를 볼 수 있다** — 계속 찾고 있다는 걸 한 줄로 보여준다 */}
+      {search && (
+        <p className={'q-searching' + (search.stage === 'error' ? ' err' : '')}>
+          {search.stage === 'error'
+            ? (search.err || t('match.failed'))
+            : `${t(STAGE[search.stage] || 'home.sSearch')} ${t('match.sec', { s: search.sec | 0 })}`}
+        </p>
+      )}
 
       <div className="menu wide-menu q-wrap">
       <div className="q-tabs">

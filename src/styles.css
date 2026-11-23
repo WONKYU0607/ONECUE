@@ -332,8 +332,8 @@ transform-origin:center;white-space:nowrap}
    원본 한 칸이 42x48 인데 정사각형 칸에 넣어 **가로가 14% 늘어나 있었다**.
    폭을 높이의 42/48 = 0.875 로 잡아 원본 비율을 지킨다 */
 .prof-av{display:block;flex:0 0 auto;
-  height:calc((var(--h-rowH,20) - 4) * var(--u));
-  width:calc((var(--h-rowH,20) - 4) * var(--u) * 0.875);
+  height:calc((var(--h-tierSz,14) + 6) * var(--u));
+  width:calc((var(--h-tierSz,14) + 6) * var(--u) * 0.875);
   /* 그림·자리는 ProfAvatar.jsx 가 준다 (프로필 전용 그림 av-base·av-gun·av-melee) */
   background:0 0/100% 100% no-repeat;image-rendering:pixelated}
 /* [stated] PVP 메뉴의 종목 이름 — **진한 흰색으로, 3포인트 크게** */
@@ -369,13 +369,13 @@ transform-origin:center;white-space:nowrap}
 /* 남는 폭을 밀어내 아이콘 세 개를 오른쪽 끝에 붙인다 */
 .pgap{flex:1 1 auto;min-width:0}
 .pico{flex:0 0 auto;justify-content:center;cursor:pointer;
-  width:calc((var(--h-rowH,22) + 2) * var(--u));padding:0;color:#8fd8ff;
+  width:calc((var(--h-tierSz,14) + 10) * var(--u));padding:0;color:#8fd8ff;
   font-family:var(--gf);font-weight:900;font-size:calc(var(--h-valSz,10) * var(--u));line-height:1}
 .pico:active{background:#2a4a68}
 
 /* 아이콘 버튼 안의 그림. 글자 대신 그려서 뜻이 분명하다 */
-.pico svg{width:calc(var(--h-rowH,22) * var(--u) * 0.62);
-  height:calc(var(--h-rowH,22) * var(--u) * 0.62);display:block}
+.pico svg{width:calc(var(--h-tierSz,14) * var(--u));
+  height:calc(var(--h-tierSz,14) * var(--u));display:block}
 /* 꺼진 상태는 사선에 더해 **색까지 죽인다**. 그림만으로는 헷갈린다는 게 조사 결론 */
 .pico.off{color:#6b7d90;border-color:#3a5876}
 .ptime{font-family:var(--gf);font-weight:700;font-size:calc(var(--h-warnSz,8) * var(--u));color:#8b9db0}
@@ -578,15 +578,26 @@ transform-origin:center;white-space:nowrap}
 .tuto-msg{flex:1 1 auto;min-width:0;margin:0;font:700 14px/1.4 var(--gf);color:#e8e8f0;
   letter-spacing:0;white-space:pre-line;word-break:keep-all}
 
+/* [stated] **튜토리얼에서 아직 안 배운 버튼은 잠긴 표시** (2026-11-23) — 눌러도 안 먹는 이유가 보이게 */
+.tuto-lock,.tuto-lock:active{opacity:.38;filter:grayscale(.7);cursor:default}
+
 /* [stated] 나가기는 **좌상단 하나** */
 .tuto-quit{position:fixed;z-index:32;left:8px;top:calc(var(--sat) + 8px);
   padding:5px 12px;border-radius:4px;cursor:pointer;
   background:rgba(8,14,24,.9);border:1px solid rgba(90,140,190,.55);
   font:700 12px var(--gf);color:#cfe4ff;letter-spacing:0}
-/* 마지막 단계의 종료 버튼 — 좌상단, 다른 버튼과 같은 금속 틀로 */
+/* [stated] **마지막 단계의 종료 버튼 — 금속 틀 이미지 대신 CSS 틀** (2026-11-23).
+   좌상단 그대로, 게임 안 '준비 완료' 버튼과 같은 결(하늘색 테두리 + 은은한 빛) */
 .tuto-end{position:fixed;z-index:32;left:8px;top:calc(var(--sat) + 8px);
-  min-height:40px;padding:5px 16px}
-.tuto-end .t{font-size:13px}
+  display:flex;align-items:center;justify-content:center;
+  min-height:36px;padding:7px 16px;border-radius:4px;cursor:pointer;
+  background:linear-gradient(180deg,rgba(22,46,70,.96),rgba(10,20,34,.96));
+  border:2px solid #4ec9f0;color:#eaf7ff;
+  box-shadow:0 0 0 1px rgba(78,201,240,.35),0 0 12px rgba(78,201,240,.3),inset 0 1px 0 rgba(255,255,255,.12)}
+.tuto-end .t{font:900 13px var(--gf);letter-spacing:1px;
+  text-shadow:0 0 8px rgba(90,190,255,.55),0 1px 2px rgba(0,0,0,.8)}
+.tuto-end:active{background:#4ec9f0;color:#12121c}
+.tuto-end:active .t{text-shadow:none}
 
 /* [stated] 투척 설명 중 — 판을 어둡게. 던지면 풀려 **날아가는 걸 볼 수 있다** */
 .tuto-dim{position:fixed;inset:0;z-index:28;pointer-events:none;
@@ -753,8 +764,9 @@ transform-origin:center;white-space:nowrap}
   height:calc(var(--h-rowH,20) * var(--u));padding:0 5px;
   background:rgba(12,22,36,.72);border:1px solid rgba(90,140,190,.35);border-radius:3px;
   color:var(--txt);font:inherit;cursor:pointer}
-.rank-card .rc-nm{font-size:10px;font-weight:700;white-space:nowrap}
-.rank-card .rc-rank{margin-left:auto;font-size:10px;color:#6cf;
+/* [stated] 순위 줄 글씨 10 → 12 (2026-11-23). 화면 폭을 따라가되 작은 폰에서도 예전(10px)보다 작아지지 않게 */
+.rank-card .rc-nm{font-size:max(10px, calc(12 * var(--u)));font-weight:700;white-space:nowrap}
+.rank-card .rc-rank{margin-left:auto;font-size:max(10px, calc(12 * var(--u)));color:#6cf;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 /* [stated] **영어·작은 폰에서 "No record" 가 "No rec…" 로 잘렸다** (2026-10-21 점검) →
    넘치면 글씨를 줄여 담는다(`FitText`). 줄이는 건 `transform` 이라 블록이어야 먹는다 */
@@ -930,7 +942,9 @@ transform-origin:center;white-space:nowrap}
 .home-row{position:absolute;z-index:24;display:flex;
   left:calc(var(--h-barX,0) * var(--u));
   right:calc(var(--h-barX,0) * var(--u));
-  top:calc((var(--h-barY,2) + var(--h-rowH,20) + 3) * var(--u) + 46px);
+  /* [stated] **순위 줄과 이 줄 사이 빈 공간을 없앤다** (2026-11-23) — 예전엔 순위 칸 높이와 상관없이
+     46px 를 띄워 순위 줄이 반으로 줄어든 뒤 24px 가 비어 있었다. 이제 **순위 줄 바로 밑 6px** */
+  top:calc((var(--h-barY,2) + var(--h-rowH,20) * 2 + 3) * var(--u) + 6px);
   gap:calc(var(--h-boxGap,3) * var(--u))}
 /* ── 홈 칸 틀 (2026-09-29 개편) ─────────────────────────────
    [stated] 스케치대로 PVP 큰 칸 · AI/연습 두 칸 · 상점 띠. **지금은 틀 크기만** — 그림은 나중에.
@@ -939,7 +953,7 @@ transform-origin:center;white-space:nowrap}
 .home-grid{position:absolute;z-index:23;display:grid;
   left:calc(var(--h-barX,0) * var(--u));
   right:calc(var(--h-barX,0) * var(--u));
-  --hg-top:calc((var(--h-barY,2) + var(--h-rowH,20) + 3) * var(--u) + 46px + 28px + 11px);
+  --hg-top:calc((var(--h-barY,2) + var(--h-rowH,20) * 2 + 3) * var(--u) + 6px + 28px + 11px);
   top:var(--hg-top);
   grid-template-columns:1fr 1fr;
   grid-template-rows:577fr 430fr 280fr;
@@ -1282,6 +1296,16 @@ transform-origin:center;white-space:nowrap}
 /* 머리줄은 다른 목록 화면과 같은 `bar-top` 을 쓴다. 제목 앞에만 아이콘이 붙는다 */
 .q-wrap{flex:1 1 auto;min-width:0;min-height:0;gap:0;padding:8px 0 10px}
 .q-tabs{display:flex;gap:6px;margin:0 0 8px}
+/* [stated] 찾는 중에 퀘스트를 열면 머리줄 밑에 상태 한 줄 (홈 PVP 칸의 상태와 같은 모양) */
+.q-searching{flex:0 0 auto;align-self:center;width:min(340px, calc(100% - 4px));box-sizing:border-box;margin:8px 0 0;
+  display:flex;align-items:center;justify-content:center;gap:8px;padding:8px 6px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font:900 13px/1 var(--gf);color:#eaf7ff;letter-spacing:.5px;
+  background:rgba(22,64,104,.96);border:1px solid #8fd8ff;border-radius:3px}
+.q-searching::before{content:'';flex:0 0 12px;height:12px;border-radius:50%;
+  border:2px solid rgba(143,216,255,.35);border-top-color:#8fd8ff;animation:pvp-spin .8s linear infinite}
+.q-searching.err{color:#ffb3a8;border-color:#e0705f}
+.q-searching.err::before{display:none}
 .q-tabs .room-btn{flex:1;min-width:0}
 /* [stated] 주간 8줄이 폰에서 넘친다 → 목록만 따로 굴린다 */
 .q-list{display:flex;flex-direction:column;gap:6px;

@@ -3,7 +3,7 @@ import {
   stepCap, bulletFP, coolTicks, BUFF, BUFF_DEF, FAST_MUL, assignColors, MAXHP
 } from './config.js';
 import { Loopback, Server, Client } from './net.js';
-import { createRenderer } from './render.js';
+import { createRenderer, screenY } from './render.js';
 import { attachInput } from './input.js';
 import { createAI, AI_STAGES } from './ai.js';
 import { createJuice } from './juice.js';
@@ -243,8 +243,15 @@ export function createGame(canvas, opts = {}){
   };
 
   const ammoLeft = k => (client.pred.ammo?.[SELF.slot]?.[k] ?? 0);
+  // [stated] **튜토리얼 단계 잠금** — 지금 단계에서 하는 것만 먹힌다 (`state/tutorial.js tutoGate`).
+  // 튜토리얼 화면이 단계마다 넣어 준다. `null` 이면(튜토리얼이 아니면) 전부 된다. **내 손 입력만** 막는다 — 상대(AI)는 그대로
+  let tutoGate = null;
+  const gateOk = (what, k) => !tutoGate || tutoGate[what] === 'all' || (tutoGate[what] || []).includes(k);
 
   const input = attachInput(canvas, view, {
+    allowPlace: k => gateOk('place', k),
+    allowThrow: k => gateOk('throw', k),
+    onDenied: () => sfx.deny?.(),
     // [stated] **관전자는 아무것도 못 놓고 못 움직인다** — 보기만 한다
     canPlaceNow: () => !watching && client.pred.phase === PH_READY,
     leftCount,
@@ -575,6 +582,9 @@ export function createGame(canvas, opts = {}){
       // 서버가 아니라고 하면 되돌려져 사라진다 → **승패 배너는 확정본으로만**
       overPhase: client.s.phase,
       ammo: ammoLeft, charge: input.charge, softFlash: opts.softFlash?.() || false, juice,
+      // 튜토리얼에서 지금 못 쓰는 칸은 흐리게 (눌러도 안 되는 이유가 보이게)
+      lockPlace: tutoGate ? (k => !gateOk('place', k)) : null,
+      lockThrow: tutoGate ? (k => !gateOk('throw', k)) : null,
       // 공도 캐릭터처럼 **부드럽게 따라가는 위치**로 그린다 (안 그러면 순간이동한다)
       ball: client.ballRender ? client.ballRender(dt) : null,
       kickCharge: input.kickCharge ? input.kickCharge() : 0
@@ -605,6 +615,8 @@ export function createGame(canvas, opts = {}){
     server, client, session, ai,
     leftCount, ammoLeft,
     allPlaced(){ return allPlaced(client.pred, SELF.slot); },
+    /** [stated] 튜토리얼 단계 잠금 `{ place, throw }` — `null` 이면 풂 */
+    setTutoGate(g){ tutoGate = g || null; },
     // 아이템 칸 바로 위 여백의 화면 좌표. 버튼을 여기에 얹는다
     // (화면 절대 위치로 두면 기기마다 패널 높이가 달라 어긋난다)
     uiBox(){
@@ -681,6 +693,18 @@ export function createGame(canvas, opts = {}){
         const i = +String(which).split(':')[1] | 0;
         const c = sl[Math.min(i, sl.length - 1)];
         return toScreen({ x: c.x, y: c.y, w: c.w, h: c.h });
+      }
+      // [stated] **캐릭터 자리** — `player:<슬롯>`. 튜토리얼 안내 상자가 캐릭터를 덮지 않게 피할 자리
+      // (2026-11-23 수류탄 단계에서 상자가 내 캐릭터를 가렸다). 머리 위 체력바와 발밑 '나' 표시까지 넣는다.
+      // **화면에 그려진 자리**(`rx`·`ry`, 뒤집기 포함)로 준다 — 시뮬 좌표 그대로 쓰면 뒤집힌 판에서 엉뚱한 데를 피한다
+      if (String(which).startsWith('player:')){
+        const i = +String(which).split(':')[1] | 0;
+        const p = client.pred && client.pred.p && client.pred.p[i];
+        if (!p) return null;
+        const rx = client.rx && client.rx[i], ry = client.ry && client.ry[i];
+        const x = (rx !== undefined ? rx : p.x) / FP, y = (ry !== undefined ? ry : p.y) / FP;
+        const top = screenY(y, ARENA.ph);
+        return toScreen({ x: x - 3, y: top - 6, w: ARENA.pw + 6, h: ARENA.ph + 13 });
       }
       // **체력바 줄** — 안내 상자가 덮지 않게 피할 자리 (가로는 화면 전체)
       if (which === 'hp'){

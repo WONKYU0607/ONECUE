@@ -9,7 +9,7 @@ import { ffaResult } from '../src/game/ffa.js';
 import { fromWeb } from './webgate.js';
 import { verifySsv } from './adssv.js';
 import { createAI } from '../src/game/ai.js';
-import { createSoccerAI } from '../src/game/soccer-ai.js';
+import { createSoccerAI, soccerLevel } from '../src/game/soccer-ai.js';
 import { BOTS, pickBot } from './bots.js';
 import * as store from './store.js';
 import { matchCoin } from '../src/state/quests.js';
@@ -428,8 +428,8 @@ class Room {
     const stage = Math.max(1, Math.min(10, Math.round(5 + (avg - 1000) / 400)));
     for (const b of this.server.bots){
       b.stage = stage;
-      // 축구 봇은 단계가 셋뿐이라 1~10 을 0~2 로 접는다
-      b.ai = this.soccer ? createSoccerAI(b.slot, Math.min(2, Math.floor((stage - 1) / 4)))
+      // [stated] 축구 봇은 **점수와 상관없이 늘 쉬움** (`soccerLevel`, 2026-11-23)
+      b.ai = this.soccer ? createSoccerAI(b.slot, soccerLevel(stage))
                          : createAI(stage, true);   // PVP 봇 — 이동 속도는 사람과 같다
     }
     console.log(`봇 단계 ${stage} (사람 평균 ${Math.round(avg)}점)`);

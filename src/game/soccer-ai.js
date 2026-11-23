@@ -45,10 +45,21 @@ const LEVELS = [
   // tklGap/kickGap  버튼 사이 최소 간격(ms) — 사람도 연타하지는 않는다
   // [stated] **내가 공을 들고 가만히 있으면 봇도 앞에 서서 가만히 있다** — 붙은 뒤
   // 태클 간격(1.4초)만 기다리느라 아무것도 안 하는 것처럼 보였다. 간격을 줄인다
-  { react: 260, sloppy: 0.45, shotOK: 0.72, tklGap: 800, kickGap: 1000 },  // 쉬움
-  { react: 160, sloppy: 0.22, shotOK: 0.58, tklGap: 550, kickGap:  700 },  // 보통
-  { react: 100, sloppy: 0.08, shotOK: 0.46, tklGap: 380, kickGap:  450 }   // 어려움
+  // see  상대·공을 **몇 ms 늦게 보는가**. 나 자신은 늘 지금 위치를 안다.
+  //   [stated] **"너무 기계처럼 잘해서 이길 수가 없다"** (2026-11-23) — 봇은 서버 안에서 지연 없이 다 보는데
+  //   사람은 폰에서 상대·공을 지연만큼 늦게 본다(싱가포르 서버 왕복 + 화면 버퍼). 쉬움은 사람과 비슷하게 늦게 본다.
+  //   봇끼리 1대1 200판(`scratchpad/botdiff`): 쉬움(0.2초) 골 163 : 옛 보통 577 · 옛 쉬움과는 318 : 464.
+  //   반응을 늦추는 태클(거리에 든 뒤 0.45초 기다림)도 해봤는데 **오히려 강해졌다** — 더 다가가서 차 덜 빗나갔다
+  { react: 260, sloppy: 0.45, shotOK: 0.72, tklGap: 800, kickGap: 1000, see: 200 },  // 쉬움
+  { react: 160, sloppy: 0.22, shotOK: 0.58, tklGap: 550, kickGap:  700, see: 0 },    // 보통
+  { react: 100, sloppy: 0.08, shotOK: 0.46, tklGap: 380, kickGap:  450, see: 0 }     // 어려움
 ];
+
+/** 빠른 대전 축구 봇 단계. 총격전 봇 단계(1~10, 사람 점수로 정함)를 받지만 **늘 쉬움(0)** 이다.
+ *  [stated] **축구 봇은 점수와 상관없이 항상 쉬움** (2026-11-23) — "어차피 쉬움으로 해도 어렵다".
+ *  예전 접기(`(단계-1)/4`)는 1000점(5단계)을 **보통**으로 보내 "축구 봇은 쉬움으로" 결정이 판 시작 때 덮였다.
+ *  보통·어려움은 남겨 둔다(봇끼리 검사·나중을 위해) — 빠른 대전에서는 안 쓴다 */
+export const soccerLevel = () => 0;
 
 // 여덟 방향 + 제자리
 const DIRS = [[0, 0], [0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]];
@@ -61,7 +72,17 @@ export function createSoccerAI(slot, level = 1){
   let held = 0;                   // 공을 연속으로 들고 있은 틱
   let lastTkl = -1e9, lastKick = -1e9;
 
-  return function think(s, now){
+  const past = [];               // 지난 상태 — 남·공을 `see` 만큼 늦게 본다
+  return function think(sNow, now){
+    let s = sNow;
+    if (L.see > 0){
+      past.push({ t: now, p: sNow.p.map(q => ({ x: q.x, y: q.y, hp: q.hp, stun: q.stun, tkl: q.tkl, face: q.face })),
+                  ball: sNow.ball && { ...sNow.ball }, own: sNow.ballOwner });
+      while (past.length > 1 && past[1].t <= now - L.see) past.shift();
+      const v = past[0];
+      // **나는 지금, 남과 공은 조금 전.** 사람 화면도 그렇다(내 캐릭터는 예측, 상대·공은 늦게 도착한다)
+      s = { ...sNow, p: sNow.p.map((q, i) => (i === slot ? q : { ...q, ...v.p[i] })), ball: v.ball || sNow.ball, ballOwner: v.own };
+    }
     const me = s.p[slot];
     const b = s.ball;
     if (!me || me.hp <= 0 || !b) return { dx: 0, dy: 0, fire: 0, tkl: 0 };

@@ -9,6 +9,8 @@ import { unlockAudio } from './audio.js';
 // opts.leftCount(k)  : 남은 개수
 // opts.onPlace(k,c,r): 칸에 놓기
 // opts.cellAt(pt)    : 월드 좌표 -> {c,r} 또는 null
+// opts.allowPlace(k) · opts.allowThrow(k) : (튜토리얼만) 이 아이템·투척물을 지금 쓸 수 있나. 없으면 전부 된다
+// opts.onDenied()    : 막힌 것을 눌렀을 때 (거절 소리)
 export function attachInput(canvas, view, opts = {}){
   const stick = { on: false, id: null, nx: 0, ny: 0 };
   const keys = {};
@@ -35,6 +37,8 @@ export function attachInput(canvas, view, opts = {}){
     if (opts.canPlaceNow?.()){
       for (const sl of paletteSlots(view.uiH)){
         if (wp.x >= sl.x && wp.x <= sl.x + sl.w && wp.y >= sl.y && wp.y <= sl.y + sl.h){
+          // [stated] 튜토리얼에서 **지금 단계가 아닌 아이템**은 못 집는다 (`opts.allowPlace`, 튜토리얼이 아니면 없다)
+          if (opts.allowPlace && !opts.allowPlace(sl.k)){ opts.onDenied?.(); return; }
           if ((opts.leftCount?.(sl.k) ?? 0) <= 0) return;
           drag.on = true; drag.id = e.pointerId; drag.k = sl.k;
           drag.x = wp.x; drag.y = wp.y; drag.cell = null; drag.from = null;
@@ -43,6 +47,7 @@ export function attachInput(canvas, view, opts = {}){
       }
       const pick = opts.pickAt?.(wp);
       if (pick){
+        if (opts.allowPlace && !opts.allowPlace(pick.k)){ opts.onDenied?.(); return; }
         drag.on = true; drag.id = e.pointerId; drag.k = pick.k;
         drag.x = wp.x; drag.y = wp.y; drag.cell = null; drag.from = pick.from;
         return;
@@ -71,6 +76,8 @@ export function attachInput(canvas, view, opts = {}){
       }
       for (const sl of throwSlots(view.uiH)){
         if (wp.x >= sl.x && wp.x <= sl.x + sl.w && wp.y >= sl.y && wp.y <= sl.y + sl.h){
+          // [stated] 튜토리얼에서 **지금 단계가 아닌 투척물**은 안 나간다 — 판 멈춤도 안 풀린다 (`opts.allowThrow`)
+          if (opts.allowThrow && !opts.allowThrow(sl.k)){ opts.onDenied?.(); return; }
           if ((opts.ammo?.(sl.k) ?? 0) <= 0) return;
           charge.on = true; charge.id = e.pointerId; charge.k = sl.k;
           charge.t0 = performance.now(); charge.ch = 0; charge.out = false;

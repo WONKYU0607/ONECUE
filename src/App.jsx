@@ -38,6 +38,8 @@ import { quickMatchDone, maybeInterstitial, warmInterstitial } from './state/int
 // 구글 서버로 못 나간다. `import.meta.env.DEV` 라 **빌드에는 아예 안 들어간다**
 // 친구방(방 만들기·코드 입력·초대 입장)인가 — 빠른 매칭과 길이 갈린다
 const isRoomMode = sn => sn?.mode === 'create' || sn?.mode === 'join';
+// 빠른 매칭에서 **상대가 잡힌** 단계 (관전으로 들어간 것 포함)
+const FOUND = new Set(['matched', 'vs', 'watching']);
 
 function e2eSkipLogin(){
   return !!(import.meta.env && import.meta.env.DEV
@@ -165,7 +167,15 @@ export default function App(){
     setSession(null); setResult(null); setScreen('home');
   }, []);
   // [stated] 찾는 도중 **홈을 떠나면**(상점·AI 등) 찾기도 끝낸다. 찾는 컴포넌트가 사라지며 연결을 끊는다
-  useEffect(() => { if (search && screen !== 'home' && screen !== 'game') setSearch(null); }, [screen, search]);
+  // [stated] **빠른 매칭을 찾는 중에도 퀘스트는 들어가서 받을 수 있다** (2026-11-23) — 퀘스트 화면에서는 계속 찾는다
+  const qSearch = !!search && session?.mode === 'queue';
+  const keepSearch = sc => sc === 'home' || sc === 'game' || (sc === 'quests' && qSearch);
+  useEffect(() => { if (search && !keepSearch(screen)) setSearch(null); }, [screen, search, qSearch]);
+  // [stated] 퀘스트 화면에 있다가 **상대가 잡히면 바로 게임으로** — 퀘스트를 닫고 홈 위에 VS 화면이 뜬다.
+  // 홈에서 잡힌 것과 똑같은 길이다 (VS 화면에서 티켓을 쓴다)
+  useEffect(() => {
+    if (screen === 'quests' && qSearch && FOUND.has(search.stage)) setScreen('home');
+  }, [screen, qSearch, search && search.stage]);
   // 찾기 취소 — 홈에 그대로 있는다
   const cancelSearch = useCallback(() => {
     disconnect();
@@ -175,7 +185,7 @@ export default function App(){
   // 안 그러면 자리를 비운 사이 상대가 잡혀 VS 화면이 지나가고(티켓) 판이 그대로 진행된다.
   // VS 화면이 뜬 뒤(이미 잡힌 판)는 건드리지 않는다 — 금방 돌아올 수 있고, 판을 나가는 건 묻고 한다
   const searchNow = useRef(null);
-  searchNow.current = (search && screen === 'home' && session?.mode === 'queue') ? search : null;
+  searchNow.current = (qSearch && (screen === 'home' || screen === 'quests')) ? search : null;
   useEffect(() => {
     const away = () => { const s = searchNow.current; if (s && s.stage !== 'vs') cancelSearch(); };
     const onVis = () => { if (document.visibilityState === 'hidden') away(); };
@@ -203,11 +213,14 @@ export default function App(){
   const quitAt = useRef(0);   // 게임에서 나간 시각 — 직후 뒤로가기를 무시하는 데 쓴다
   useEffect(() => { initBack(); }, []);
   useEffect(() => {
-    setBackHandler(() => {
+    // [stated] **뒤로가기가 먹으면 소리를 낸다** (2026-11-23) — 소리가 없어 눌린 건지 알기 어려웠다.
+    // 화면마다 붙이면 빠뜨리므로 **여기 한 곳에서** — 무언가 했으면(`true`) 버튼과 같은 누르는 소리,
+    // 아무 일도 안 했으면(`'skip'`) 조용히. 앱을 닫는 길은 소리를 낼 틈이 없어 그냥 둔다
+    const onBack = () => {
       // [stated] **강제 업데이트 화면에서 뒤로가기는 앱 종료** — 업데이트 말고는 할 수 있는 게 없다
-      if (updateBlocked()){ exitApp(); return true; }
+      if (updateBlocked()){ exitApp(); return 'skip'; }
       // 게임에서 막 나온 직후의 뒤로가기는 흘려보낸다 (창을 닫은 그 입력이 또 오는 경우)
-      if (Date.now() - quitAt.current < 700) return true;
+      if (Date.now() - quitAt.current < 700) return 'skip';
       if (askExit){ setAskExit(false); return true; }
       if (askQuit){ setAskQuit(false); return true; }
       if (askRoom){ setAskRoom(false); return true; }
@@ -225,6 +238,8 @@ export default function App(){
       // [stated] **VS 화면에서는 바로 나가지 않고 한 번 묻는다** — 실수로 눌러 기권패가 되지 않게.
       // 판은 이미 잡혔으므로 나가기를 고르면 게임 중 나가기와 똑같이 패배 처리된다
       if (search && screen === 'home'){ if (search.stage === 'vs') setAskQuit(true); else cancelSearch(); return true; }
+      // [stated] 찾는 중 퀘스트 화면에서 뒤로가기 = **홈으로 (찾기는 계속)**
+      if (qSearch && screen === 'quests'){ if (search.stage === 'vs') setAskQuit(true); else setScreen('home'); return true; }
       // [stated] **방에서 뒤로가기** — 바로 나가지 않고 물어본다
       if (screen === 'room'){ setAskRoom(true); return true; }
       // **화면 안에 단계가 있으면 거기부터 돌아간다** (PVP 색 고르기 → 모드 고르기 → 홈).
@@ -245,9 +260,17 @@ export default function App(){
       // 예전엔 "한 번 더 누르면 종료" 안내만 띄워서, 창을 기대한 사용자에게는
       // 아무 일도 안 일어난 것처럼 보였다
       if (screen === 'home'){ setAskExit(true); return true; }
+      // [stated] **첫 화면(로그인)에서도 종료 확인 창** (2026-11-23) — 목록에 없어 뒤로가기를 눌러도
+      // 아무 일도 안 일어났고 나갈 방법이 없었다. 진입창(splash)도 같다
+      if (screen === 'login' || screen === 'splash'){ setAskExit(true); return true; }
+      return 'skip';
+    };
+    setBackHandler(() => {
+      const r = onBack();
+      if (r === true){ try { sfx.tap?.(); } catch { /* 소리가 안 나도 뒤로가기는 된다 */ } }
       return true;
     });
-  }, [screen, showSettings, askQuit, askExit, askRoom, kickedNote, askTuto, goHome, search, cancelSearch]);
+  }, [screen, showSettings, askQuit, askExit, askRoom, kickedNote, askTuto, goHome, search, cancelSearch, qSearch]);
   const beginPvp  = useCallback(opt => {
     disconnect();
     // kind는 게임 종류(pvp/ai), mode는 접속 방식(queue/create/join).
@@ -374,7 +397,8 @@ export default function App(){
     }
     // AI 모드에서 이기면 다음 단계가 열린다
     // 모드별로 따로 기록한다 (1대1을 깼다고 3대3까지 열리면 안 된다)
-    if (session?.kind === 'ai'){
+    // [stated] **튜토리얼은 AI 1단계 판을 빌려 쓸 뿐이다** — 마지막 자유 연습에서 이겨도(2026-11-23) AI 단계 기록·첫 클리어 보상은 없다
+    if (session?.kind === 'ai' && !session.tuto){
       recordResult(session.stage, r, modeKey(session.n || 2, !!session.melee));
       // [stated] **단계 첫 클리어 보상** — 이기면 바로 서버에 알려 받는다 (못 받으면 홈에 올 때 다시).
       // 받았으면 결과 화면에 보여준다 (이미 받은 단계면 0 이라 안 뜬다)
@@ -486,13 +510,13 @@ export default function App(){
                                      onCostume={() => setScreen('costume')} />}
       {screen === 'ranks'    && <RankBoard kind={rankKind} onBack={goHome} />}
       {screen === 'friends'  && <Friends onBack={goHome} />}
-      {screen === 'quests'   && <Quests onBack={goHome} />}
+      {screen === 'quests'   && <Quests onBack={qSearch ? () => setScreen('home') : goHome} search={qSearch ? search : null} />}
       {screen === 'mail'     && <Mailbox onBack={goHome} />}
       {screen === 'shop'     && <Shop onBack={goHome} />}
       {screen === 'costume'  && <Costume onBack={goHome} />}
       {/* [stated] **빠른 매칭과 방은 길이 다르다.** 한 화면에서 갈래를 나누다 계속 샜다 */}
       {/* [stated] 빠른 매칭은 **홈 위에서** 돈다. 찾는 동안엔 아무것도 안 그리고, 잡히면 VS 화면을 덮는다 */}
-      {search && screen === 'home' && session?.mode === 'queue' &&
+      {qSearch && (screen === 'home' || screen === 'quests') &&
         <QuickMatch session={session} onMatched={toGame}
                     onStatus={st => setSearch(p => (p ? { ...p, ...st } : p))} />}
       {/* [stated] 방도 **홈 위에서** 접속한다 — 들어가는 순간 방 화면으로. 접속 화면이 따로 없다 */}
@@ -514,7 +538,7 @@ export default function App(){
                                          leaveResult(getRoom() ? backToRoom : goHome);
                                        }}
                                        onAgain={() => leaveResult(again)} onMode={setRoomMode} onRoom={(session?.mode === 'create' || session?.mode === 'join') ? backToRoom : null}
-        onNext={(session?.kind === 'ai' && result === 'win' && (session.stage || 1) < 30) ? nextStage : null} onHome={() => leaveResult(goHome)} />}
+        onNext={(session?.kind === 'ai' && !session.tuto && result === 'win' && (session.stage || 1) < 30) ? nextStage : null} onHome={() => leaveResult(goHome)} />}
       {showSettings && <SettingsModal onClose={() => setShowSettings(false)} onTuto={startTuto}
                                       regBack={fn => { settingsBack.current = fn; }} />}
       {/* [stated] **다시 하기 신청을 받았다** — 예: 그 판 다시, 아니오: 모두 로비로 */}

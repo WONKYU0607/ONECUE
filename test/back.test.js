@@ -15,8 +15,10 @@ const backCode = back.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, ''
 
 // **`setBackHandler` 는 import 줄에서 먼저 나오고, `}, [screen` 도 앞쪽 useEffect 에 먼저 있다.**
 // 그냥 찾으면 자르는 범위가 뒤집혀 아무것도 안 잡힌다 → 등록부부터, 그 뒤의 끝까지 자른다
+// 뒤로가기 처리 본문 — 소리를 붙이려고 `onBack` 으로 꺼낸 뒤로는 거기서부터 (2026-11-23)
 const backBody = src => {
-  const at = src.indexOf('setBackHandler(()');
+  const o = src.indexOf('const onBack = () =>');
+  const at = o >= 0 ? o : src.indexOf('setBackHandler(()');
   return at < 0 ? '' : src.slice(at, src.indexOf('}, [screen', at));
 };
 

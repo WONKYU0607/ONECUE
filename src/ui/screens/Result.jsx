@@ -70,8 +70,9 @@ export default function Result({ result, summary, score, session, host, waiting,
     if (auto && left === 0 && !waiting) onAuto?.();
   }, [auto, left, waiting, onAuto]);
   // 빠른 매칭이면 티켓이 남아야 다시 찾을 수 있다. 그 밖(방·AI·연습)은 늘 가능
-  const canAgain = session?.mode !== 'queue'
-    || (session?.soccer ? socLeft() > 0 : leftFor(!!session?.ffa) > 0);
+  // [stated] **튜토리얼을 끝낸 결과 화면엔 다시 하기가 없다** (2026-11-23) — 홈으로만. 다시 보려면 설정에서
+  const canAgain = !session?.tuto && (session?.mode !== 'queue'
+    || (session?.soccer ? socLeft() > 0 : leftFor(!!session?.ffa) > 0));
   // [stated] **기존 점수에서 1점씩 굴러 올라간다.** 걸리는 시간은 1초.
   // 소리도 같이 나는데, 300점이 오르면 300번을 낼 수 없으므로
   // **소리만 45ms 간격으로 솎아낸다** — 귀에는 '따르르륵' 으로 이어져 들린다
@@ -122,6 +123,7 @@ export default function Result({ result, summary, score, session, host, waiting,
       </header>
 
       <div className="menu wide-menu">
+        {session?.tuto && <p className="res-wait">{t('res.tutoDone')}</p>}
         {/* [stated] **이번 판에 받은 코인** — 빠른 매칭(이기면 100·연승 가산, 지면 50)과
             AI 모드 단계 첫 클리어. 친구방·연습·이미 받은 AI 단계는 코인이 없어 안 뜬다 */}
         {gain > 0 && <CoinGain n={gain} />}

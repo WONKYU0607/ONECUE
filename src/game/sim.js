@@ -122,6 +122,7 @@ export function normalizeState(st){
   if (typeof st.vsAll !== 'boolean') st.vsAll = false;
   if (typeof st.tuto !== 'boolean') st.tuto = false;
   if (typeof st.tutoPause !== 'number') st.tutoPause = 0;
+  if (typeof st.tutoFree !== 'number') st.tutoFree = 0;
   if (typeof st.again !== 'boolean') st.again = false;
   if (!Array.isArray(st.items)) st.items = [];
   if (!Array.isArray(st.fx)) st.fx = [];
@@ -134,6 +135,7 @@ export function normalizeState(st){
   if (typeof st.vsAll !== 'boolean') st.vsAll = false;
   if (typeof st.tuto !== 'boolean') st.tuto = false;
   if (typeof st.tutoPause !== 'number') st.tutoPause = 0;
+  if (typeof st.tutoFree !== 'number') st.tutoFree = 0;
   if (typeof st.again !== 'boolean') st.again = false;
   if (typeof st.fast !== 'boolean') st.fast = false;
   if (typeof st.fastBy !== 'number') st.fastBy = 0;
@@ -231,6 +233,7 @@ export function newState(n = 2, melee = false, ffa = false, soccer = false){
     hold: false,                // 전원이 게임 화면에 들어올 때까지 준비 시간을 세지 않는다
     tuto: false,                // [stated] 튜토리얼 — 내 체력이 안 닳고 시간도 안 간다
     tutoPause: 0,               // 투척 설명 중 — 던지면 풀린다
+    tutoFree: 0,                // [stated] 튜토리얼 마지막(자유 연습) — 이때는 상대가 쓰러지면 판이 끝난다
     again: false,               // 재대전 신호 (서버만 켠다)
     p: players,
     bullets: [],
@@ -449,8 +452,9 @@ export function blast(s, c, r, rad, dmg, centerDmg, by = -1){
       // 승패는 아래 팀 전멸 판정에서 정한다. 여기서 정하면 2대2에서 한 명만 죽어도 끝난다.
       // **연습 모드는 승패가 없다** — 죽으면 끝내지 말고 체력을 되돌려 계속 연습하게 한다
       // (예전엔 여기서 끝내버려서 수류탄으로 허수아비를 잡으면 결과 창이 떴다)
-      // [stated] **튜토리얼도 판이 안 끝난다** — 상대가 죽으면 체력을 되돌려 계속 배우게 한다
-      if (p.hp <= 0 && (s.solo || s.tuto)) p.hp = MAXHP;
+      // [stated] **튜토리얼 1~9단계는 판이 안 끝난다** — 상대가 죽으면 체력을 되돌려 계속 배우게 한다.
+      // 마지막 자유 연습(`tutoFree`)에서는 쓰러지면 끝난다 (2026-11-23 사용자 결정 — 아래 전멸 판정)
+      if (p.hp <= 0 && (s.solo || (s.tuto && !s.tutoFree))) p.hp = MAXHP;
     }
   }
   // [stated] 바리케이트는 **상대** 폭발에 체력이 닳는다 (벽은 안 닳는다)
@@ -1203,12 +1207,15 @@ export function step(s, inp){
   // 한 팀이 전멸하면 끝. 동시에 전멸하면 무승부. **축구는 싸우지 않으니 건너뛴다**
   if (!s.solo && !s.soccer && !s.over && s.phase === PH_PLAY){
     // 개인전은 **마지막 한 명**이 남으면 끝. 팀전은 한 팀 전멸
+    // [stated] **튜토리얼 1~9단계는 쓰러져도 되살아난다** — 총알·불길로 쓰러져도 마찬가지 (2026-11-23).
+    // 예전엔 폭발로 쓰러질 때만 되살려서, 총알·불길로 쓰러지면 상대가 사라진 채 판도 안 끝나고 멈춰 있었다
+    if (s.tuto && !s.tutoFree) for (let i = 0; i < s.n; i++) if (s.p[i].hp <= 0) s.p[i].hp = MAXHP;
     const tc = teamCount(s.n);
     const alive = Array(tc).fill(0);
     for (let i = 0; i < s.n; i++) if (s.p[i].hp > 0) alive[teamOf(i, s.n)]++;
     const left = alive.filter(v => v > 0);
-    // [stated] **튜토리얼은 판이 안 끝난다** — 상대가 죽어도 되살아나 계속 배운다
-    if (left.length <= 1 && !s.tuto){
+    // [stated] **튜토리얼은 마지막 자유 연습에서만 끝난다** — 상대를 쓰러뜨리면 승리 화면과 함께 튜토리얼 끝 (2026-11-23 "3으로")
+    if (left.length <= 1 && (!s.tuto || s.tutoFree)){
       s.over = true; s.phase = PH_OVER;
       // [stated] 개인전에서 마지막 둘이 **동시에** 쓰러지면 화면은 무승부인데 코인·점수는 한 명을 승리로 쳤다.
       // → 개인전은 등수(체력 → 준 피해)로 가린다. 그래도 같으면 무승부 (`ffa.js`)

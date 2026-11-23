@@ -7,9 +7,15 @@
 //   - **나가기는 좌상단 하나** — 단계마다 붙이면 지저분하다
 //   - **다음 버튼은 없다** — 시킨 걸 해야만 넘어간다. 그래야 손에 남는다
 import { useEffect, useRef, useState } from 'react';
-import { TUTO_STEPS, makeWatch, markTutoDone } from '../state/tutorial.js';
+import { TUTO_STEPS, TUTO_BATTLE_AT, TUTO_HOLD_GATE, tutoGate, makeWatch, markTutoDone } from '../state/tutorial.js';
 import { t } from '../i18n/index.js';
-import { PH_PLAY } from '../game/config.js';
+import { PH_PLAY, MAXHP } from '../game/config.js';
+
+/** 상단바·하단바 높이 (`safearea.js` 가 `--sat`·`--sab` 에 넣어 둔다) */
+const cssPx = name => {
+  try { return parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0; }
+  catch { return 0; }
+};
 
 /** 손가락이 훑는 길. `from` 에서 `to` 까지 반복해 움직인다 */
 function useHand(path){
@@ -37,8 +43,17 @@ function useHand(path){
   return pos;
 }
 
-export default function Tutorial({ getState, spotRect, onQuit }){
+export default function Tutorial({ getState, spotRect, onQuit, onStep, onGate }){
   const [step, setStep] = useState(0);
+  // [stated] **던진 뒤 기다리는 3초 동안은 안내 상자를 내린다** (2026-11-23) — 설명은 끝났는데 상자가 남아
+  // 내 캐릭터를 가렸다. 날아가 터지는 것만 보이게 한다
+  const [holding, setHolding] = useState(false);
+  // 게임 화면이 **아직 안 배운 버튼을 잠글 수 있게** 지금 단계를 알린다 (`tutoAllows`)
+  useEffect(() => { onStep && onStep(TUTO_STEPS[step] ? TUTO_STEPS[step].key : null); }, [step]);
+  // [stated] **판 안의 배치·던지기도 그 단계 것만** (`tutoGate`) — 던진 뒤 기다리는 동안은 아무것도 못 던진다
+  useEffect(() => {
+    onGate && onGate(holding ? TUTO_HOLD_GATE : tutoGate(TUTO_STEPS[step] ? TUTO_STEPS[step].key : null));
+  }, [step, holding]);
   const [hi, setHi] = useState(null);
   const [path, setPath] = useState(null);
   // 안내 상자가 **가리면 안 되는 띠**(세로 구간). 강조한 것 말고도 —
@@ -60,6 +75,13 @@ export default function Tutorial({ getState, spotRect, onQuit }){
       const s = getRef.current && getRef.current();
       if (!s) return;
       const v = watch.current.tick(s.st, s.prompt, s.ready);
+      // [stated] **판이 이미 시작됐는데 배치 단계에 남아 있으면 전투 첫 단계로 건너뛴다** (2026-11-23) —
+      // 배치 단계 안내는 전투 중엔 할 수 없는 일이라 영영 안 넘어간다. 버튼을 잠가 두지만(`tutoAllows`)
+      // 그래도 판이 시작되는 길이 생기면 여기서 바로잡는다
+      if (v.phase === PH_PLAY && TUTO_BATTLE_AT > 0 && stepRef.current < TUTO_BATTLE_AT){
+        setStep(TUTO_BATTLE_AT);
+        return;
+      }
       const cur = TUTO_STEPS[stepRef.current];
       if (!cur || !cur.done(v)) return;
       // [stated] **던진 뒤 3초는 기다린다** — 날아가서 터지는 것을 다 보고 넘어가야 한다.
@@ -68,8 +90,10 @@ export default function Tutorial({ getState, spotRect, onQuit }){
       const wait = cur.after || 0;
       if (!wait){ setStep(n => Math.min(TUTO_STEPS.length - 1, n + 1)); return; }
       holdRef.current = true;
+      setHolding(true);
       setTimeout(() => {
         holdRef.current = false;
+        setHolding(false);
         setStep(n => Math.min(TUTO_STEPS.length - 1, n + 1));
       }, wait);
     }, 120);
@@ -87,6 +111,11 @@ export default function Tutorial({ getState, spotRect, onQuit }){
     const sim = g && g.sim;
     if (!sim) return;
     const also = v => { sim.tutoPause = v; if (g.pred) g.pred.tutoPause = v; };
+    // [stated] **마지막 자유 연습에서는 상대를 쓰러뜨리면 판이 끝난다** (2026-11-23 "3으로") — 그 전 단계는 되살아난다
+    const free = cur && cur.key === 'free' ? 1 : 0;
+    // 자유 연습은 **상대 체력이 가득 찬 채로** 시작한다 — 9단계 화염병 불길에 깎인 채 넘어오면 시작하자마자 끝나 버린다
+    if (free && !sim.tutoFree) for (const st of [sim, g.pred]) if (st && st.p) st.p.forEach((q, i) => { if (i !== 0) q.hp = MAXHP; });
+    sim.tutoFree = free; if (g.pred) g.pred.tutoFree = free;
     if (!(cur && cur.pause)){ also(0); setPaused(false); return; }
     // **바로 걸면 안 된다** — 앞 단계에서 던진 입력이 아직 그 틱에 남아 있어
     // 멈춤이 걸리자마자 풀린다. 그 입력이 지나간 뒤에 건다
@@ -158,6 +187,13 @@ export default function Tutorial({ getState, spotRect, onQuit }){
       if (g && g.st && g.st.phase === PH_PLAY){
         const hp = spotRect && spotRect('hp');
         if (hp && hp.height > 0) zones.push({ top: hp.top, bottom: hp.top + hp.height });
+        // [stated] **전투 중엔 캐릭터도 피한다** (2026-11-23) — 수류탄 단계에서 상자가 내 캐릭터를 덮어
+        // 던지고 나서 캐릭터가 안 보였다. 상대도 맞히는 대상이라 같이 피한다
+        const n = (g.st.p || []).length;
+        for (let i = 0; i < n; i++){
+          const pr = spotRect && spotRect('player:' + i);
+          if (pr && pr.height > 0) zones.push({ top: pr.top, bottom: pr.top + pr.height });
+        }
       }
       setAvoid(prev => (JSON.stringify(prev) === JSON.stringify(zones) ? prev : zones));
     };
@@ -167,11 +203,12 @@ export default function Tutorial({ getState, spotRect, onQuit }){
   }, [cur, spotRect]);
 
   const hand = useHand(path);
-  if (!cur) return null;
-
+  // 이 단계에서 상자를 놓은 자리 — **가리게 될 때만 옮긴다**. 캐릭터가 움직일 때마다 따라 옮기면 상자가 춤춘다
+  const keep = useRef({ step: -1, top: null });
   // [stated] **안내문은 설명 대상을 가리면 안 되고 화면을 벗어나도 안 된다.**
   // 위에 자리가 있으면 위, 없으면 아래에 붙인다
   // **높이를 짐작하면 화면을 벗어난다** — 그려진 뒤 실제 높이를 재서 자리를 잡는다
+  // (훅은 아래 `return null` 보다 **위에** 둔다 — 조건에 따라 훅 수가 달라지면 React 가 깨진다)
   const boxRef = useRef(null);
   const [boxH, setBoxH] = useState(74);
   useEffect(() => {
@@ -180,26 +217,35 @@ export default function Tutorial({ getState, spotRect, onQuit }){
     const h = Math.ceil(el.getBoundingClientRect().height);
     if (h && Math.abs(h - boxH) > 2) setBoxH(h);
   });
+  if (!cur) return null;
+
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
   const boxStyle = (() => {
     if (!hi) return { bottom: 'calc(var(--sab) + 84px)', left: 10, right: 10 };
     // 상자는 가로로 꽉 차므로 **세로 구간**만 보면 된다.
-    // 가릴 수 없는 띠: 강조한 것 + 끌어다 놓을 자리 + 배치 단계 줄. 그 띠들의 위·아래와 화면 맨 위를
-    // 후보로 놓고, **아무것도 안 가리는 자리 중 강조에 가장 가까운 곳**을 고른다
+    // 가릴 수 없는 띠: 강조한 것 + 끌어다 놓을 자리 + 배치 단계 줄 + (전투 중) 체력바·캐릭터.
+    // 그 띠들의 위·아래와 화면 맨 위를 후보로 놓고, **아무것도 안 가리는 자리 중 강조에 가장 가까운 곳**을 고른다
     const zones = [{ top: hi.top, bottom: hi.top + hi.height }, ...avoid];
-    const lo = 52, hiLim = vh - boxH - 12;
+    // [stated] **폰 하단바 밑으로 들어가면 안 된다** (2026-11-23 — 화염병 설명 둘째 줄이 하단바에 가려 안 보였다).
+    // 안드로이드 15부터 웹뷰가 하단바 밑까지 그려서 `innerHeight` 에 하단바가 들어 있다 → 그만큼 뺀다.
+    // 위쪽도 상태바(`--sat`) 아래 좌상단 [나가기] 밑부터
+    const sat = cssPx('--sat'), sab = cssPx('--sab');
+    const lo = sat + 52, hiLim = vh - sab - boxH - 12;
     const clear = top => top >= lo && top <= hiLim &&
       zones.every(z => top + boxH <= z.top - 2 || top >= z.bottom + 2);
+    const at = top => { keep.current = { step, top }; return { top, left: 10, right: 10 }; };
+    // 지금 자리가 아직 아무것도 안 가리면 그대로 둔다
+    if (keep.current.step === step && keep.current.top != null && clear(keep.current.top)) return at(keep.current.top);
     const cands = [lo];
     for (const z of zones) cands.push(z.top - 10 - boxH, z.bottom + 10);
     const mid = hi.top + hi.height / 2;
     const ok = cands.filter(clear).sort((a, b) => Math.abs(a + boxH / 2 - mid) - Math.abs(b + boxH / 2 - mid));
-    if (ok.length) return { top: ok[0], left: 10, right: 10 };
+    if (ok.length) return at(ok[0]);
     // 어디에도 못 놓으면 예전처럼: 위에 자리가 있으면 위, 없으면 아래
     const above = hi.top - 10 - boxH;
-    if (above >= lo) return { top: above, left: 10, right: 10 };
+    if (above >= lo) return at(above);
     const below = hi.top + hi.height + 10;
-    return { top: Math.max(lo, Math.min(below, hiLim)), left: 10, right: 10 };
+    return at(Math.max(lo, Math.min(below, hiLim)));
   })();
 
   return (
@@ -230,9 +276,10 @@ export default function Tutorial({ getState, spotRect, onQuit }){
         </svg>
       )}
       {/* [stated] 나가기는 **좌상단 하나**. 마지막 단계에서는 '튜토리얼 종료하기' 로 바뀐다 */}
-      {/* 마지막 단계에서는 **금속 틀 버튼**으로 크게 — 여기가 끝내는 자리다 */}
+      {/* 마지막 단계에서는 눈에 띄는 버튼으로 — 여기가 끝내는 자리다.
+          [stated] 2026-11-23 금속 틀 이미지 대신 **CSS 틀**로 (`.tuto-end`) */}
       {cur.key === 'free' ? (
-        <button className="menu-btn small primary tuto-end"
+        <button className="tuto-end"
                 onClick={() => { markTutoDone(); onQuit && onQuit(); }}>
           <span className="t">{t('tuto.end')}</span>
         </button>
@@ -243,7 +290,7 @@ export default function Tutorial({ getState, spotRect, onQuit }){
       )}
       {/* [stated] **마지막 단계에는 안내 상자를 안 그린다** — 마음껏 해보는 단계인데
           상자가 조작을 가린다. 좌상단 종료 버튼 하나만 남긴다 */}
-      {cur.key !== 'free' && (
+      {cur.key !== 'free' && !holding && (
         <div className="tuto ui-overlay" style={boxStyle}>
           <div className="tuto-box" ref={boxRef}>
             <span className="tuto-n">{step + 1} / {TUTO_STEPS.length}</span>

@@ -145,6 +145,7 @@ export default {
   'tuto.go': 'Press ready.\nThe match begins when both are ready.',
   'tuto.free': 'Now move and throw as much as you like.',
   'tuto.end': 'Finish tutorial',
+  'res.tutoDone': 'Tutorial complete',
   'res.toRoom': 'Back to room',
   'res.waitHost': 'Waiting for the host to start again…',
   'room.watching': 'Spectating',

@@ -3,6 +3,7 @@ import { createGame } from '../game/game.js';
 import { PH_READY, SHOW_NETINFO, SELF } from '../game/config.js';
 import { negText } from '../game/ui-state.js';
 import Tutorial from './Tutorial.jsx';
+import { tutoAllows } from '../state/tutorial.js';
 import { getConnection, disconnect, getRoomInfo } from '../net/connection.js';
 import { getSettings } from '../state/settings.js';
 import { t } from '../i18n/index.js';
@@ -24,6 +25,14 @@ export default function GameCanvas({ session, onExit, onBack, onFinish, onAgain,
   const [box, setBox] = useState(null);   // 버튼을 놓을 자리 (아이템 칸 위 여백)
   // [stated] **총격전 배치 단계 줄** 자리 (`layout.placeBar`). 그 단계가 아니면 null
   const [bar, setBar] = useState(null);
+  // [stated] **튜토리얼에서 아직 안 배운 버튼은 잠근다** (2026-11-23) — 1단계에서 '이대로 시작' → '준비 완료' 를
+  // 누르면 판이 시작되고 안내는 배치 단계에 멈춰 꼬였다. 튜토리얼이 지금 단계를 알려준다
+  const [tutoStep, setTutoStep] = useState(null);
+  const tutoLock = what => !!session?.tuto && !tutoAllows(tutoStep, what);
+  // 판 안(배치·던지기) 잠금은 게임에 넘긴다. **튜토리얼 효과가 게임보다 먼저 돈다**(자식 먼저) —
+  // 그때는 게임이 아직 없으니 담아 두었다가 게임을 만들 때 넣는다
+  const tutoGateRef = useRef(null);
+  const setGate = g => { tutoGateRef.current = g; gameRef.current?.setTutoGate?.(g); };
 
   // 남은 초를 1초마다 줄인다. 0이 되면 서버가 알아서 판을 끝낸다
   useEffect(() => {
@@ -116,6 +125,12 @@ export default function GameCanvas({ session, onExit, onBack, onFinish, onAgain,
       softFlash: () => getSettings().softFlash   // 번쩍임이 부담되면 옅은 안개로
     });
     gameRef.current = game;
+    if (session?.tuto) game.setTutoGate?.(tutoGateRef.current);
+    // **검사 전용(개발 서버)** — 캔버스에 그려진 것(캐릭터 등)의 화면 자리를 검사가 잴 수 있게. 빌드에는 안 들어간다
+    if (import.meta.env && import.meta.env.DEV){
+      window.__e2eSpot = w => game.spotRect?.(w) || null;
+      window.__e2eGame = game;   // 상태를 일부러 만들어 보는 검사용 (예: 깜빡임이 꺼진 순간)
+    }
     return () => { game.stop(); gameRef.current = null; };
   }, [session, onFinish]);
 
@@ -177,6 +192,8 @@ export default function GameCanvas({ session, onExit, onBack, onFinish, onAgain,
                                    // 예측은 움직였다가 되돌려져 캐릭터가 제자리로 튄다
                                    pred: gameRef.current?.client?.s })}
                   spotRect={w => gameRef.current?.spotRect?.(w) || null}
+                  onStep={setTutoStep}
+                  onGate={setGate}
                   onQuit={() => onTuto?.()} />
       )}
       {/* [stated] **관전 중**임을 알려준다 — 왜 조작이 안 되는지 알 수 있게 */}
@@ -197,7 +214,8 @@ export default function GameCanvas({ session, onExit, onBack, onFinish, onAgain,
             <div key={k} className="topbox on"><FitText>{negText(k, 'on', ready.prompt?.melee)}</FitText></div>
           ))}
           {(ready.prompt?.offer || []).map((k, i) => (
-            <button key={k} className={'topbox btn' + (i ? ' bare' : '')}
+            <button key={k} className={'topbox btn' + (i ? ' bare' : '') + (tutoLock('offer') ? ' tuto-lock' : '')}
+                    disabled={tutoLock('offer')}
                     onClick={() => gameRef.current?.request(k)}>
               <FitText>{negText(k, 'btn', ready.prompt?.melee)}</FitText>
             </button>
@@ -272,7 +290,8 @@ export default function GameCanvas({ session, onExit, onBack, onFinish, onAgain,
         </div>
       ) : ['fast', 'bare'].map((k, i) => (
         (ready.prompt?.offer || []).includes(k) ? (
-          <button key={k} className={'topbox btn pb-chip ui-overlay' + (k === 'bare' ? ' bare' : '')} style={pos(bar.chips[i])}
+          <button key={k} className={'topbox btn pb-chip ui-overlay' + (k === 'bare' ? ' bare' : '') + (tutoLock('offer') ? ' tuto-lock' : '')}
+                  style={pos(bar.chips[i])} disabled={tutoLock('offer')}
                   onClick={() => gameRef.current?.request(k)}>
             <FitText>{negText(k, 'btn', ready.prompt?.melee)}</FitText>
           </button>
@@ -283,15 +302,16 @@ export default function GameCanvas({ session, onExit, onBack, onFinish, onAgain,
         ) : null
       )))}
       {barMode && !ready.cnt?.meDone && (
-        <button className="panelbtn place big ui-overlay" style={pos(bar.go)}
+        <button className={'panelbtn place big ui-overlay' + (tutoLock('place') ? ' tuto-lock' : '')} style={pos(bar.go)}
+                disabled={tutoLock('place')}
                 onClick={() => gameRef.current?.ready()}>
           <span className="t">{t('ready.placeDone')}</span>
           <span className="sub">{cntText}</span>
         </button>
       )}
       {barMode && ready.cnt?.meDone && (
-        <button className={'panelbtn place go big ui-overlay' + (ready.me ? ' done' : '')}
-                disabled={ready.me} style={pos(bar.go)}
+        <button className={'panelbtn place go big ui-overlay' + (ready.me ? ' done' : '') + (tutoLock('go') ? ' tuto-lock' : '')}
+                disabled={ready.me || tutoLock('go')} style={pos(bar.go)}
                 onClick={() => gameRef.current?.go()}>
           <span className="t">{t('ready.goDone')}</span>
           <span className="sub">{ready.me && ready.peer ? t('ready.soon') : cntText}</span>
@@ -300,7 +320,8 @@ export default function GameCanvas({ session, onExit, onBack, onFinish, onAgain,
 
       {/* 1단계. **다 놓으면 저절로 넘어가므로** 이 버튼은 덜 놓고 건너뛸 때만 쓴다 */}
       {!SELF.watching && placing && !barMode && !ready.cnt?.meDone && (
-        <button className="panelbtn place ui-overlay" style={boxStyle}
+        <button className={'panelbtn place ui-overlay' + (tutoLock('place') ? ' tuto-lock' : '')} style={boxStyle}
+                disabled={tutoLock('place')}
                 onClick={() => gameRef.current?.ready()}>
           {t('ready.placeDone')}
         </button>
@@ -311,8 +332,8 @@ export default function GameCanvas({ session, onExit, onBack, onFinish, onAgain,
           따로따로 없어지는 것처럼 보였다. 눌러도 남겨두되 눌린 표시만 하고,
           카운트다운이 시작되면(=`placing` 이 꺼지면) 다 같이 사라진다 */}
       {!SELF.watching && placing && !barMode && ready.cnt?.meDone && (
-        <button className={'panelbtn place go ui-overlay' + (ready.me ? ' done' : '')}
-                disabled={ready.me}
+        <button className={'panelbtn place go ui-overlay' + (ready.me ? ' done' : '') + (tutoLock('go') ? ' tuto-lock' : '')}
+                disabled={ready.me || tutoLock('go')}
                 style={soccer ? soccerReadyStyle() : boxStyle}
                 onClick={() => gameRef.current?.go()}>
           {t('ready.goDone')}

@@ -76,6 +76,8 @@ const myTeamNow = () => teamOf(SELF.slot, SELF.n || 2);
 const flipped = () => (ARENA.ffa ? SELF.slot % 2 === 1 : myTeamNow() === 1);
 // 뒤집기 축은 아레나 격자의 세로 중심. 1대1은 H와 같다
 const fy = (y, h) => flipped() ? ARENA.flip - y - h : y;
+/** 화면에 그려지는 세로 자리 — 캐릭터 자리를 화면 좌표로 바꿀 때 (`game.spotRect('player:<i>')`) */
+export const screenY = fy;
 
 export function createRenderer(canvas){
   const ctx = canvas.getContext('2d');
@@ -244,16 +246,18 @@ export function createRenderer(canvas){
     if (key !== viewKey){ viewKey = key; viewCache = viewColors(s.color, s.n, SELF.slot, s.n > 2 && !s.ffa); }
     return viewCache;
   }
+  let noBlink = false;   // 튜토리얼 투척 설명으로 판이 멈춘 동안 — 깜빡임을 끈다 (아래 그리기에서 정한다)
   function drawPlayer(p, i, xOverride, yOverride, blind = 0, tick = 0, colorOf = null, off = false, skin = 0){
     if (p.hp <= 0) return;                       // 쓰러지면 아레나에서 사라진다
-    if (p.invul > 0 && (p.invul >> 2) % 2 === 0) return;
+    if (p.invul > 0 && !noBlink && (p.invul >> 2) % 2 === 0) return;
     // 끊긴 사람은 유령이다. 총알·칼이 통과하므로 **보기에도 통과하게** 흐리게 그린다
     if (off) ctx.globalAlpha = 0.35;
     const xw = (xOverride === undefined ? p.x : xOverride) / FP;
     const yw = fy((yOverride === undefined ? p.y : yOverride) / FP, ARENA.ph);
     // 섬광에 당한 캐릭터는 지속 시간 내내 흰색으로 깜빡인다 (상대도 맞았는지 알 수 있게)
-    const dazzled = blind > 0 && Math.floor(tick / 5) % 2 === 0;
-    const hit = p.flash > 0 || dazzled;
+    // 튜토리얼로 판이 멈춘 동안은 맞은 번쩍임·섬광 깜빡임도 끈다 — 멈춘 그 모습(흰색)으로 설명 내내 굳어 있었다
+    const dazzled = !noBlink && blind > 0 && Math.floor(tick / 5) % 2 === 0;
+    const hit = (!noBlink && p.flash > 0) || dazzled;
     if (ARENA.soccer && isReady(soccerImg)){
       // 축구: 방향 4가지 x (서있기·뛰기). 움직이고 있으면 뛰는 자세
       const col = (colorOf && colorOf[i] != null) ? colorOf[i] : TEAM_OF[i];
@@ -1037,9 +1041,17 @@ export function createRenderer(canvas){
     if (me && (me.shCool || 0) > 0)
       px(b.x + 1, b.y + b.h - 3, (b.w - 2) * (1 - me.shCool / SHIELD_COOL), 1.6, '#9fe8ff');
   }
-  function drawThrowPad(s, uiH2, ammo, charge){
+  // [stated] **튜토리얼에서 지금 단계가 아닌 칸은 흐리게** (2026-11-23) — 눌러도 안 되는 이유가 보이게
+  function dimSlot(sl){ px(sl.x, sl.y, sl.w, sl.h, 'rgba(6,8,14,0.62)'); }
+  function drawThrowPad(s, uiH2, ammo, charge, lock){
     if (s.phase !== PH_PLAY) return;
     for (const sl of throwSlots(uiH2)){
+      drawThrowSlot(sl, ammo, charge);
+      if (lock && lock(sl.k)) dimSlot(sl);
+    }
+  }
+  function drawThrowSlot(sl, ammo, charge){
+    {
       const n = ammo(sl.k);
       const active = charge && charge.on && charge.k === sl.k;
       // 손가락을 아이콘 밖으로 밀면 취소 상태. 떼도 안 날아간다는 걸 색으로 알린다
@@ -1091,9 +1103,12 @@ export function createRenderer(canvas){
     }
   }
   // 팔레트: 스틱 반대쪽 아이템 아이콘 + 남은 개수 (종류 수는 아레나에 따라 다름)
-  function drawPalette(s, uiH2, left, drag){
+  function drawPalette(s, uiH2, left, drag, lock){
     if (s.phase !== PH_READY) return;
+    const dimAfter = [];
     for (const sl of paletteSlots(uiH2)){
+      // 튜토리얼에서 지금 못 놓는 칸은 그린 뒤에 흐리게 덮는다 (`continue` 하는 길이 있어 미리 걸어 둔다)
+      if (lock && lock(sl.k)) dimAfter.push(sl);
       const def = ITEM_DEF[sl.k], f = ITEM_FRAME[def.key];
       const n = left(sl.k);
       px(sl.x, sl.y, sl.w, sl.h, n > 0 ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.02)');
@@ -1119,6 +1134,7 @@ export function createRenderer(canvas){
       ctx.fillText('x' + n, (sl.x + sl.w - 1.5) * RS, (sl.y + sl.h - 1.5) * RS);
       ctx.textAlign = 'left';
     }
+    for (const sl of dimAfter) dimSlot(sl);
     // 끌고 있는 아이콘
     if (drag && drag.on && drag.k >= 0){
       const f = ITEM_FRAME[ITEM_DEF[drag.k].key];
@@ -1264,6 +1280,9 @@ export function createRenderer(canvas){
       px(b.x/FP, fy((b.y + b.vy * a)/FP, 5), 2, 5, TEAMS[viewOf(s)[b.o]].m);
     // 렌더 위치 배열은 첫 예측이 끝나야 생긴다. 없으면 보정 없이 확정 위치로 그린다
     const rx = cl.rx || [], ry = cl.ry || [];
+    // [stated] **튜토리얼 투척 설명으로 판이 멈춘 동안은 깜빡이지 않는다** (2026-11-23) — 맞은 직후 깜빡임(`invul`)이
+    // 꺼진 쪽에서 멈추면 설명 내내 캐릭터가 사라져 보였다. 멈춘 동안은 늘 그린다
+    noBlink = !!s.tutoPause;
     for (let i = 0; i < s.p.length; i++){
       // [stated] 디버그 **입어보기**는 내 캐릭터에만, 그리기 단계에서만 적용한다
       // (시뮬 상태를 바꾸면 체크섬이 갈려 판이 깨진다)
@@ -1289,8 +1308,8 @@ export function createRenderer(canvas){
     // 점수·체력바(패널)는 봐야 하므로 남긴다
     if (!SELF.watching){
       drawPanel(s, stick);
-      if (left) drawPalette(s, uiH, left, drag);
-      if (extra.ammo) drawThrowPad(s, uiH, extra.ammo, extra.charge);
+      if (left) drawPalette(s, uiH, left, drag, extra.lockPlace);
+      if (extra.ammo) drawThrowPad(s, uiH, extra.ammo, extra.charge, extra.lockThrow);
       if (ARENA.melee) drawShieldBtn(s, uiH, extra.kickCharge || 0);
     } else drawPanel(s, { on: 0, nx: 0, ny: 0 });   // 점수·체력바만 (스틱은 drawPanel 안에서 걸러진다)
     drawBlind(s, extra.softFlash);

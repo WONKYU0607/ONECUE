@@ -5,7 +5,7 @@
 import { FP, PH_PLAY, teamOf, PWf, PHf } from '../src/game/config.js';
 import { newState, step, kickoff, NOIN } from '../src/game/sim.js';
 import { SOCCER_TICKS, GOAL, FIELD } from '../src/game/ball.js';
-import { createSoccerAI } from '../src/game/soccer-ai.js';
+import { createSoccerAI, soccerLevel } from '../src/game/soccer-ai.js';
 import { assert } from './harness.js';
 
 function match(n = 2, level = 1, ticks = SOCCER_TICKS){
@@ -203,6 +203,69 @@ console.log('태클하면 미끄러진다');
   assert(slid > 10 && slid < 22, `  보는 방향으로 15px 쯤 미끄러진다 (${slid.toFixed(1)}px)`);
   assert(s.p[0].tkl === 0, '  모션이 끝난다');
   assert(s.p[0].tklCool > 0, '  쿨다운이 남는다');
+}
+
+// [stated] **"축구 봇이 너무 기계처럼 잘해서 이길 수가 없다"** (2026-11-23)
+// ① [stated] **빠른 대전 축구 봇은 점수와 상관없이 항상 쉬움** — 예전 접기는 1000점(5단계)을 보통으로 보내
+//    "축구 봇은 쉬움으로" 결정이 판 시작 때 덮였다
+console.log('축구 봇 단계 — 점수와 상관없이 쉬움');
+{
+  const stageOf = score => Math.max(1, Math.min(10, Math.round(5 + (score - 1000) / 400)));   // server tuneBots 와 같은 식
+  for (const sc of [0, 600, 1000, 1400, 1800, 2200, 2600, 4000])
+    assert(soccerLevel(stageOf(sc)) === 0, `  ${sc}점 → 쉬움`);
+}
+
+// ② 쉬움은 **상대·공을 사람처럼 늦게 본다** (0.2초). 공을 순간이동시키고 첫 판단을 본다
+console.log('쉬움은 공을 0.2초 늦게 본다');
+{
+  const at = (lv, switchAt, lookAt) => {
+    const st = newState(2, false, false, true);
+    st.phase = PH_PLAY; st.clock = SOCCER_TICKS; kickoff(st, -1);
+    st.ballOwner = -1;
+    const me = st.p[0];
+    const cx = (FIELD.x0 + FIELD.x1) >> 1;
+    me.x = cx - (PWf >> 1); me.y = ((FIELD.y0 + FIELD.y1) >> 1) - (PHf >> 1);
+    st.p[1].x = FIELD.x0; st.p[1].y = FIELD.y0;                 // 상대는 멀리 구석에
+    const bot = createSoccerAI(0, lv);
+    let out = null;
+    for (let now = 0; now <= lookAt; now += 1000 / 60){
+      st.ball.vx = 0; st.ball.vy = 0;
+      st.ball.y = (FIELD.y0 + FIELD.y1) >> 1;
+      st.ball.x = now < switchAt ? FIELD.x0 + 10 * FP : FIELD.x1 - 10 * FP;   // 왼쪽 → (switchAt 에) 오른쪽
+      out = bot(st, now);
+    }
+    return out.dx;
+  };
+  // 쉬움은 약 267ms 마다 다시 생각한다(프레임 단위로 0·267·…·1067·1333). 1010ms 에 공을 옮기면
+  // 1067ms 판단은 **옮기기 전**(867ms)을 보고, 1333ms 판단은 옮긴 뒤(1133ms)를 본다
+  assert(at(0, 1010, 1100) < 0, '  쉬움: 옮긴 직후 판단 — 아직 옛 자리(왼쪽)로 간다');
+  assert(at(0, 1010, 1400) > 0, '  쉬움: 0.3초 뒤 판단 — 새 자리(오른쪽)로 간다');
+  // 보통은 약 167ms 마다(…·1000·1167). 1167ms 판단에서 바로 새 자리를 본다
+  assert(at(1, 1010, 1180) > 0, '  보통: 옮긴 뒤 첫 판단에서 바로 새 자리로 간다');
+}
+
+// ③ 그래서 실제로 **약해졌는가** — 봇끼리 1대1 (난수 고정, 자리 번갈아)
+console.log('쉬움이 보통보다 약하다');
+{
+  const r0 = Math.random;
+  let seed = 7; Math.random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  let ge = 0, gn = 0;
+  for (let m = 0; m < 60; m++){
+    const s = newState(2, false, false, true);
+    s.phase = PH_PLAY; s.clock = SOCCER_TICKS; kickoff(s, m % 2 ? 0 : 1);
+    const flip = m % 2 === 1;
+    const E = createSoccerAI(flip ? 1 : 0, 0), N = createSoccerAI(flip ? 0 : 1, 1);
+    let now = 0;
+    for (let t = 0; t < SOCCER_TICKS && !s.over; t++){
+      now += 1000 / 60;
+      const qe = { ...NOIN, ...E(s, now) }, qn = { ...NOIN, ...N(s, now) };
+      step(s, flip ? [qn, qe] : [qe, qn]);
+    }
+    const sc = s.score || [0, 0];
+    ge += flip ? sc[1] : sc[0]; gn += flip ? sc[0] : sc[1];
+  }
+  Math.random = r0;
+  assert(ge < gn * 0.6, `  60판 골 — 쉬움 ${ge} : 보통 ${gn}`);
 }
 
 console.log('soccerai.test.js 통과');

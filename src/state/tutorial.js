@@ -68,6 +68,51 @@ export const TUTO_STEPS = [
 ];
 
 
+/**
+ * [stated] **단계마다 그 단계에서 하는 것만 먹힌다** (2026-11-23 "매끄러운 튜토리얼이 되도록, 서로 간섭 안 일어나도록").
+ * 예전엔 1단계(벽)에서 드럼통을 놓으면 놓아져 2단계가 통째로 건너뛰어졌고, 6단계(움직이기)에서 수류탄을 던지면
+ * 7단계가 지나갔고, 8단계(섬광탄) 멈춤 중에 화염병을 던지면 판이 풀려 안내와 판이 따로 놀았다.
+ *   place  놓을 수 있는 아이템 번호 (`'all'` = 전부) — 벽 0·1(1칸·2칸) · 드럼통 4 (`ITEM_DEF`)
+ *   throw  던질 수 있는 투척물 번호 (`'all'` = 전부) — 수류탄 0 · 섬광탄 1 · 화염병 2
+ * 4단계('이대로 시작')는 안내문이 "원하는 만큼만 배치하고 누르라" 라서 배치는 자유.
+ * **던진 뒤 다음 단계를 기다리는 동안은 아무것도 못 던진다** (`TUTO_HOLD_GATE`) — 거기서 다음 것을 던지면 그 단계가 건너뛰어진다
+ */
+const NONE = { place: [], throw: [] };
+const GATE = {
+  wall:  { place: [0, 1], throw: [] },
+  drum:  { place: [4], throw: [] },
+  nego:  NONE,
+  done:  { place: 'all', throw: [] },
+  go:    NONE,
+  move:  NONE,
+  nade:  { place: [], throw: [0] },
+  flash: { place: [], throw: [1] },
+  molo:  { place: [], throw: [2] },
+  free:  { place: 'all', throw: 'all' }
+};
+/** 지금 단계에서 허용하는 것. 모르는 단계면 막지 않는다 */
+export const tutoGate = stepKey => GATE[stepKey || TUTO_STEPS[0].key] || null;
+export const TUTO_HOLD_GATE = NONE;
+/** 이 번호를 지금 놓을/던질 수 있나 (`gate` 가 없으면 튜토리얼이 아니다 — 전부 된다) */
+export const gateAllows = (gate, what, k) => !gate || gate[what] === 'all' || (gate[what] || []).includes(k);
+
+/**
+ * [stated] **아직 안 배운 버튼은 못 누른다** (2026-11-23) — 1단계(벽)에서 '이대로 시작' → '준비 완료' 를 누르면
+ * 판이 시작되는데 안내는 "벽을 끌어다 놓으세요" 에 영영 멈춰 있었다(전투 중엔 벽을 못 놓는다).
+ * 신청 버튼은 '신청' 단계부터, '이대로 시작' 은 그 단계부터, '준비 완료' 는 그 단계부터 열린다.
+ *   stepKey  튜토리얼의 지금 단계 (`null` 이면 아직 첫 단계)
+ *   what     'offer' | 'place' | 'go'
+ */
+const OPENS_AT = { offer: 'nego', place: 'done', go: 'go' };
+export function tutoAllows(stepKey, what){
+  const at = TUTO_STEPS.findIndex(s => s.key === OPENS_AT[what]);
+  if (at < 0) return true;
+  const now = stepKey ? TUTO_STEPS.findIndex(s => s.key === stepKey) : 0;
+  return now >= at;
+}
+/** 전투가 시작되면 이 단계부터 — 그 앞(배치) 단계에 남아 있으면 여기로 건너뛴다 */
+export const TUTO_BATTLE_AT = TUTO_STEPS.findIndex(s => s.key === 'move');
+
 /** 지금 단계에서 볼 조건을 만든다 */
 export function makeWatch(){
   let moved = false, wall = 0, drum = 0, negoSeen = false;
