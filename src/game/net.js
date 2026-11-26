@@ -470,6 +470,10 @@ export class Server {
 const FOLLOW_RATE = 26;
 export const MAX_PLAYERS = 6;   // 지금 최대 인원 (3대3 / 개인전 6인)
 const SMOOTH_RATE = 90;   // 상대 예측 오차를 녹이는 속도 (클수록 빨리 붙는다)
+// 내 예측이 틀린 만큼을 녹이는 시간(초) — 몸싸움으로 위치가 바로잡힐 때 (2026-11-23 끌림 수정)
+const SELF_TAU = 0.06;
+// 내 캐릭터 화면 이동 상한 (걷는 속도의 몇 배까지) — 1배면 벌어진 차이가 달리는 동안 안 줄어든다
+const SELF_CAPK = 2;
 // 화면 시계가 목표를 따라가는 속도. 뒤처지면 살짝 빨리, 앞서면 살짝 늦게 흐른다.
 // **자르지 않는 게 핵심** — 자르면 그 프레임이 통째로 멈춰 끊겨 보인다.
 // 최대 ±12%만 조절하므로 눈에는 안 띈다
@@ -530,6 +534,7 @@ export class Client {
     this.nextPos = null;               // 다음 틱 위치 (내 캐릭터 서브틱 보간용)
     this.hist = [];                    // 확정 위치 기록 [{tick, p:[[x,y],...]}]
     this.mhist = [];                   // 내 예측 위치 기록 (같은 방식으로 펴기 위해)
+    this.offX = 0; this.offY = 0;      // 내 캐릭터 화면 오차 (예측이 틀린 만큼, 시간에 따라 녹는다)
     this.mrt = null;
     this.rt = null;                    // 상대를 그릴 시각 (틱, 소수 포함)
     this.lastInp = null;
@@ -600,7 +605,7 @@ export class Client {
         this.s = normalizeState(cloneState(m.st));
         for (const k of [...this.frames.keys()]) if (k <= m.tick) this.frames.delete(k);
         this.rx = null; this.ry = null; this.rb = null; this.hist = []; this.rt = null;
-        this.mhist = []; this.mrt = null;
+        this.mhist = []; this.mrt = null; this.offX = 0; this.offY = 0;
         this.awaitSnap = false;
       } else {
         this.pendingSnap = m;
@@ -651,6 +656,7 @@ export class Client {
       this.nextInputTick = target;
       this.sent.length = 0;              // 못 보낸 옛 입력은 버린다
       this.hist = []; this.mhist = [];   // 지난 위치 기록도 (안 버리면 순간이동처럼 튄다)
+      this.offX = 0; this.offY = 0;
       this.rx = null; this.ry = null; this.rb = null;
     }
     while (this.nextInputTick <= target && guard++ < 8){
@@ -723,7 +729,7 @@ export class Client {
       while (this.sent.length && this.sent[0].tick <= this.s.tick) this.sent.shift();
       // 화면 보정값도 새로 잡는다 — 안 그러면 옛 위치에서 새 위치로 미끄러져 간다
       this.rx = null; this.ry = null; this.rb = null; this.hist = []; this.rt = null;
-      this.mhist = []; this.mrt = null;
+      this.mhist = []; this.mrt = null; this.offX = 0; this.offY = 0;
       this.jumps = (this.jumps | 0) + 1;
     }
     if (waiting) return;
@@ -805,12 +811,25 @@ export class Client {
     // → 많이 밀렸으면 **굴리지 않고 그 자리에서 시작**한다. 지난 위치 기록도 버린다
     if (target - p.tick > CATCHUP_SKIP){
       target = p.tick;
-      this.hist = []; this.mhist = [];
+      this.hist = []; this.mhist = []; this.offX = 0; this.offY = 0;
       this.rx = null; this.ry = null; this.rb = null;
     }
     let guard = 0;
+    // 내 위치가 **다시 계산하니 달라졌는가**(예측이 틀렸음) — 지난번에 그린 틱과 같은 틱끼리 맞대어
+    // 틀린 만큼을 화면 오차(selfOff)로 넘긴다. 화면은 그 자리에서 시작해 짧게 녹아 맞춰진다
+    const byTick = new Map(this.mhist.map(e => [e.tick, e]));
+    let jx = 0, jy = 0, jt = -1;
+    const me = SELF.slot;
     while (p.tick < target && guard++ < 40){
       step(p, inputsFor(p.tick + 1));
+      const e = byTick.get(p.tick);
+      if (e && p.p[me]){
+        if (p.tick > jt){ jx = p.p[me].x - e.p[me][0]; jy = p.p[me].y - e.p[me][1]; jt = p.tick; }
+        e.p = p.p.map(q => [q.x, q.y]);
+      }
+    }
+    if (jt >= 0 && (jx || jy) && this.rx){
+      if (Math.hypot(jx, jy) < GRID_CH * 5 * FP){ this.offX = (this.offX || 0) - jx; this.offY = (this.offY || 0) - jy; }
     }
     this.pred = p;
     // 화면은 '지금'이 두 틱 사이 어디쯤인지(alpha)로 그린다.
@@ -914,6 +933,7 @@ export class Client {
     // 거리로 재지 말고 **킥오프인 것을 직접 안다**: 골 연출이 끝나는 그 프레임에 화면을 맞춘다
     const gT = this.pred.goalT | 0;
     if ((this._lastGoalT | 0) > 0 && gT === 0){
+      this.offX = 0; this.offY = 0;
       for (let i = 0; i < this.pred.p.length; i++){
         this.rx[i] = this.pred.p[i].x; this.ry[i] = this.pred.p[i].y;
       }
@@ -961,6 +981,27 @@ export class Client {
           gx = nx ? lerp(this.pred.p[i].x, nx[0], a) : this.pred.p[i].x;
           gy = nx ? lerp(this.pred.p[i].y, nx[1], a) : this.pred.p[i].y;
         }
+        // [stated] **"캐릭터조차 렉 걸려서 움직인다"** (2026-11-23) — **내 캐릭터는 속도 상한으로 자르지 않는다.**
+        // 상한으로 자르면 한 번 벌어진 차이(몸싸움 예측 틀림·킥오프)가 내가 최고 속도로 움직이는 동안
+        // 영영 안 줄어들었다(끌림 — 지연 10ms 에서도 3px 넘게 뒤처진 화면 10~16%, 24px 가 달리는 내내).
+        // 이제 조작은 바로 보이고, 예측이 틀린 만큼(offX/offY)만 **시간 기준**으로 녹인다(SELF_TAU).
+        // 툭 튀지 않게 하는 건 아래 **화면 이동 상한(걷는 속도의 2배)** 이 맡는다.
+        // 측정(scratchpad/feel/feelsoc2.mjs, 축구 몸싸움·RTT 90): 끌림 >3px 17~28% → 3~5%,
+        // 본 위치 오차 >3px 19~31% → 5~8%, 크게 튐(걷는 속도 3배 넘게) 0 그대로
+        const kk = Math.exp(-Math.min(dt, 0.1) / SELF_TAU);
+        this.offX = (this.offX || 0) * kk; this.offY = (this.offY || 0) * kk;
+        if (Math.abs(this.offX) < 1 && Math.abs(this.offY) < 1){ this.offX = 0; this.offY = 0; }
+        const snapD = GRID_CH * 5 * FP;                     // 순간이동(차원문·킥오프)은 바로 옮긴다
+        const wx = gx + this.offX, wy = gy + this.offY;
+        const md = Math.hypot(wx - this.rx[i], wy - this.ry[i]);
+        if (md > snapD){ this.offX = 0; this.offY = 0; [this.rx[i], this.ry[i]] = [gx, gy]; continue; }
+        // 화면 이동 상한은 **걷는 속도의 2배** — 망이 몰려 예측이 한 프레임에 여러 틱 뛰어도
+        // 툭 튀지 않고, 그래도 최고 속도로 달리는 중에 걷는 속도만큼 여유가 있어 차이가 줄어든다
+        // (예전엔 1배라 영영 안 줄었다). 나쁜 망 검사(`latenet`)가 프레임당 2px 를 넘는지 본다
+        const ml = capOf(i) * Math.max(0.2, dt * 60) * SELF_CAPK;
+        if (md > ml){ const r = ml / md; this.rx[i] += (wx - this.rx[i]) * r; this.ry[i] += (wy - this.ry[i]) * r; }
+        else { this.rx[i] = wx; this.ry[i] = wy; }
+        continue;
       } else if (predictFoe){
         // 현재로 예측하고, 틀린 만큼은 여러 프레임에 걸쳐 녹인다
         const nx = this.nextPos && this.nextPos[i];
