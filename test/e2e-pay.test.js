@@ -41,11 +41,25 @@ const api = (u, q) => fetch(`http://127.0.0.1:${SP}/quest?token=e2e-user${u}${q}
 const tap = (p, text, root = 'body') => p.evaluate((t, r) => {
   const x = [...document.querySelector(r).querySelectorAll('button')].find(y => (y.textContent || '').trim() === t && y.offsetParent !== null);
   if (!x) return false; x.click(); return true; }, text, root);
-const card = p => p.evaluate(() => {
-  const c = [...document.querySelectorAll('.shop-card')].find(e => { const r = e.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1; });
+// [stated] 상점 C안(2026-11-28): 격자의 칸을 누르면 아래에서 상세 창이 올라오고, 거기서 사거나 입는다
+/** 격자 i번째 칸 — 칸 아래 값/보유 글자 */
+const cell = (p, i) => p.evaluate(i => {
+  const c = document.querySelectorAll('.shop-grid .shop-item')[i];
   if (!c) return null;
-  return { pr: c.querySelector('.pr')?.textContent.trim(), btns: [...c.querySelectorAll('.shop-btn')].map(x => ({ t: x.textContent.trim(), off: x.disabled })) };
+  return { pr: (c.querySelector('.pr, .shop-badge')?.textContent || '').trim(), off: (c.querySelector('.shop-off')?.textContent || '').trim() };
+}, i);
+/** 상세 창의 큰 단추 */
+const sheet = p => p.evaluate(() => {
+  const s = document.querySelector('.shop-sheet');
+  if (!s) return null;
+  return { btns: [...s.querySelectorAll('.sheet-go')].map(x => ({ t: x.textContent.trim(), off: x.disabled, on: x.classList.contains('on') })),
+           up: (s.querySelector('.sheet-up')?.textContent || '').trim() };
 });
+const openCell = async (p, i) => { await p.evaluate(i => document.querySelectorAll('.shop-grid .shop-item')[i].click(), i); await wait(400); };
+const closeSheet = async p => { await p.evaluate(() => document.querySelector('.sheet-x')?.click()); await wait(300); };
+const goNav = async (p, label) => {
+  const ok = await tap(p, label, '.shop-nav'); await wait(300); return ok;
+};
 const note = p => p.evaluate(() => document.querySelector('.shop-first')?.textContent.trim() || '');
 
 const b = await puppeteer.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
@@ -112,63 +126,80 @@ const openCash = async (p, sub = '총격전', tab = '스킨') => {
     await p.evaluate(() => [...document.querySelectorAll('button')].find(x => /상점|Shop/.test(x.innerText || '')).click());
     await p.waitForSelector('.screen.shop .shop-head', { timeout: 10000 }); await wait(600);
   }
-  await tap(p, '일반', '.shop-tabs.pay'); await wait(200);
-  await tap(p, tab, '.shop'); await wait(200);
-  if (sub) { await tap(p, sub, '.shop-tabs.sub'); await wait(400); }
+  await goNav(p, tab);
+  if (sub) { await tap(p, sub, '.shop-chips'); await wait(400); }
 };
 
 try {
   console.log('상점 — 값은 구글이 알려 준 그 나라 돈');
   const p = await page('pay1');
   await openCash(p);
-  let c = await card(p);
-  assert(c && c.pr === 'US$0.99' && c.btns.length === 1 && c.btns[0].t === '구매' && !c.btns[0].off, `  ${JSON.stringify(c)}`);
+  let c = await cell(p, 0);
+  assert(c && c.pr === 'US$0.99', `  칸에 그 나라 값 ${JSON.stringify(c)}`);
+  await openCell(p, 0);
+  let sh = await sheet(p);
+  assert(sh && sh.btns.length === 1 && sh.btns[0].t === '구매 US$0.99' && !sh.btns[0].off, `  상세 창 [구매 US$0.99] ${JSON.stringify(sh)}`);
   assert(await p.evaluate(() => window.__payCfg && window.__payCfg.autoFinishTransactions === false), '  플러그인이 알아서 마무리하지 않게 설정');
+  // [stated] 낱개를 보면 그 종목 세트를 권한다 — 할인율은 구글 값을 모르면 원래 값(990 x 5 → 3,900)으로
+  assert(/21%/.test(sh.up) && /US\$0\.99/.test(sh.up), `  세트 권하기 줄 ("${sh.up}")`);
 
   console.log('사기 → 서버가 구글에 확인 → 지급 → [장착]');
-  await p.evaluate(() => [...document.querySelectorAll('.shop-card')].find(e => { const r = e.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1; }).querySelector('.shop-btn').click());
+  await p.evaluate(() => document.querySelector('.shop-sheet .sheet-go').click());
   for (let i = 0; i < 40 && !(await note(p)); i++) await wait(100);
   const last = calls[calls.length - 1];
   assert(last && last.sku === 'skin_gun_1' && last.appAccountToken === acctOf('e2e-userpay1'),
     '  결제 창에 붙인 계정 표시가 서버가 기대하는 값과 같다');
   assert(last.autoAcknowledgePurchases === false && last.isConsumable === false && last.productType === 'inapp', '  앱은 마무리하지 않는다 (서버가 지급 뒤에)');
   assert(await note(p) === '구매했습니다', `  "구매했습니다" (${await note(p)})`);
-  c = await card(p);
-  assert(c.btns.length === 1 && c.btns[0].t === '장착', `  [장착] 으로 바뀐다 (${JSON.stringify(c.btns)})`);
+  sh = await sheet(p);
+  assert(sh.btns.length === 1 && sh.btns[0].t === '장착', `  [장착] 으로 바뀐다 (${JSON.stringify(sh.btns)})`);
+  assert(!sh.up, '  산 뒤에는 세트를 권하지 않는다');
+  // [stated] 산 것은 값 대신 [보유] (2026-11-27)
+  c = await cell(p, 0);
+  assert(c.pr === '보유', `  칸의 값 자리가 [보유] 로 바뀐다 (${c.pr})`);
   assert(JSON.stringify((await api('pay1', '')).own.gun) === '[1]', '  서버 보유에 들어갔다');
   assert(G.g.consumed.some(t => t.startsWith('TOK-pay1-skin_gun_1')), '  구글에 소모(마무리)는 서버가 했다');
   assert(!(await p.evaluate(() => window.__acked)), '  앱은 마무리를 안 불렀다');
 
+  console.log('하단 뒤로가기는 상세 창부터 닫는다');
+  await p.evaluate(() => history.back()); await wait(500);
+  assert(!(await p.$('.shop-sheet')) && !!(await p.$('.screen.shop')), '  창만 닫히고 상점은 그대로');
+
   console.log('창을 닫으면 아무 일 없음 · 결제 대기');
-  await p.evaluate(() => document.querySelectorAll('.shop-arrow.r')[0].click()); await wait(600);
+  await openCell(p, 1);
   mode = 'cancel';
-  await p.evaluate(() => [...document.querySelectorAll('.shop-card')].find(e => { const r = e.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1; }).querySelector('.shop-btn').click());
+  await p.evaluate(() => document.querySelector('.shop-sheet .sheet-go').click());
   await wait(1200);
-  c = await card(p);
-  assert(await note(p) === '' && c.btns[0].t === '구매' && !c.btns[0].off, `  문구 없음 · 그대로 [구매] (${await note(p)})`);
+  sh = await sheet(p);
+  assert(await note(p) === '' && sh.btns[0].t === '구매 US$0.99' && !sh.btns[0].off, `  문구 없음 · 그대로 [구매] (${await note(p)} ${JSON.stringify(sh)})`);
   mode = 'pending';
-  await p.evaluate(() => [...document.querySelectorAll('.shop-card')].find(e => { const r = e.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1; }).querySelector('.shop-btn').click());
+  await p.evaluate(() => document.querySelector('.shop-sheet .sheet-go').click());
   for (let i = 0; i < 30 && !(await note(p)); i++) await wait(100);
   assert(/결제 대기 중/.test(await note(p)), `  "${await note(p)}"`);
   mode = 'buy';
+  await closeSheet(p);
+  // 맨 끝 칸은 세트 — 21% 할인 표시
+  c = await cell(p, 5);
+  assert(c && c.pr === 'US$0.99' && c.off === '21%', `  세트 칸 ${JSON.stringify(c)}`);
 
   console.log('세트 · 광고 제거 · 티켓 묶음');
-  await tap(p, '광고 제거', '.shop'); await wait(400);
-  const na = await p.evaluate(() => ({ pr: document.querySelector('.shop-set .pr')?.textContent, t: document.querySelector('.shop-set .shop-btn')?.textContent }));
+  await goNav(p, '광고 제거'); await wait(200);
+  const na = await p.evaluate(() => ({ pr: document.querySelector('.shop-noads .pr')?.textContent, t: document.querySelector('.shop-noads .shop-btn')?.textContent }));
   assert(na.pr === 'US$3.99' && na.t === '구매', `  광고 제거 ${JSON.stringify(na)}`);
-  await p.evaluate(() => document.querySelector('.shop-set .shop-btn').click());
-  for (let i = 0; i < 40; i++){ if ((await p.evaluate(() => document.querySelector('.shop-set .shop-btn')?.textContent)) === '보유') break; await wait(100); }
-  assert(await p.evaluate(() => document.querySelector('.shop-set .shop-btn')?.textContent) === '보유', '  광고 제거 → [보유]');
-  await tap(p, '재화', '.shop'); await wait(400);
+  await p.evaluate(() => document.querySelector('.shop-noads .shop-btn').click());
+  for (let i = 0; i < 40; i++){ if ((await p.evaluate(() => document.querySelector('.shop-noads .shop-btn')?.textContent)) === '보유') break; await wait(100); }
+  assert(await p.evaluate(() => document.querySelector('.shop-noads .shop-btn')?.textContent) === '보유', '  광고 제거 → [보유]');
+  assert(await p.evaluate(() => !document.querySelector('.shop-noads .pr')), '  산 광고 제거는 값이 안 보인다');
+  await goNav(p, '재화'); await wait(200);
   const tk0 = (await api('pay1', '&act=__get')).v.tk ?? 5;
   // 앞 구매가 끝나 단추가 다시 눌릴 때까지 (사는 동안은 다른 구매 단추가 잠긴다)
   for (let i = 0; i < 50 && await p.evaluate(() => document.querySelector('.money-row .shop-btn').disabled); i++) await wait(100);
   await p.evaluate(() => document.querySelector('.money-row .shop-btn').click());
   for (let i = 0; i < 60 && ((await api('pay1', '&act=__get')).v.tk ?? 5) === tk0; i++) await wait(100);
-  assert((await api('pay1', '&act=__get')).v.tk === tk0 + 3, `  티켓 3장 (${tk0} → ${(await api('pay1', '&act=__get')).v.tk}) 마지막 결제 ${JSON.stringify(calls[calls.length - 1] && calls[calls.length - 1].sku)} 문구 "${await note(p)}" 단추 ${await p.evaluate(() => JSON.stringify([...document.querySelectorAll('.money-row .shop-btn')].map(x => [x.textContent, x.disabled])))} 탭 ${await p.evaluate(() => document.querySelector('.shop-tabs:not(.pay) .on')?.textContent)}`);
+  assert((await api('pay1', '&act=__get')).v.tk === tk0 + 3, `  티켓 3장 (${tk0} → ${(await api('pay1', '&act=__get')).v.tk}) 마지막 결제 ${JSON.stringify(calls[calls.length - 1] && calls[calls.length - 1].sku)} 문구 "${await note(p)}" 단추 ${await p.evaluate(() => JSON.stringify([...document.querySelectorAll('.money-row .shop-btn')].map(x => [x.textContent, x.disabled])))} 메뉴 ${await p.evaluate(() => document.querySelector('.shop-nav .on')?.textContent)}`);
 
   console.log('광고 제거를 샀으면 PVP 칸에서 광고 없이 바로 받는다');
-  await p.evaluate(() => [...document.querySelectorAll('button')].find(x => /뒤로|Back/.test(x.textContent || '')).click());
+  await p.click('.shop-head .shop-btn');
   await p.waitForSelector('.screen.home', { timeout: 10000 });
   // 티켓 0 장 — 서버와 기기 사본 둘 다 (adticket 검사와 같은 방식)
   await fetch(`http://127.0.0.1:${SP}/quest?token=e2e-userpay1&act=__put&v=` + encodeURIComponent(JSON.stringify({ tk: 0, at: Date.now() })));
@@ -194,27 +225,34 @@ try {
     const p2 = await page('pay2');
     for (let i = 0; i < 50 && !G.g.consumed.includes('TOK-late'); i++) await wait(100);
     assert(JSON.stringify((await api('pay2', '')).own.arena) === '[2]' && G.g.consumed.includes('TOK-late'), '  홈에 오면 받아지고 구글에 마무리된다');
+    // 산 아레나(2번)는 값 대신 [보유], 안 산 1번·5종 세트는 값 그대로. 아레나 세트는 1% 라 할인 표시 없음
+    await openCash(p2, null, '아레나');
+    const ar = [await cell(p2, 0), await cell(p2, 1), await cell(p2, 5)];
+    assert(ar[1].pr === '보유' && ar[0].pr === 'US$0.99' && ar[2].pr === 'US$0.99' && !ar[2].off, `  아레나 값 ${JSON.stringify(ar)}`);
     await p2.browserContext().close();
   }
 
   console.log('360px — 한국어·영어에서 안 잘린다');
   for (const lang of ['ko', 'en']){
     const p3 = await page('pay3' + lang, 360, 640, lang);
-    for (const [tab, sub] of [[lang === 'ko' ? '스킨' : 'Skins', lang === 'ko' ? '축구' : 'Soccer'], [lang === 'ko' ? '아레나' : 'Arena', null],
-                              [lang === 'ko' ? '광고 제거' : 'Remove Ads', null], [lang === 'ko' ? '재화' : 'Currency', null]]){
+    for (const [tab, sub] of [[lang === 'ko' ? '추천' : 'Featured', null], [lang === 'ko' ? '스킨' : 'Skins', lang === 'ko' ? '축구' : 'Soccer'],
+                              [lang === 'ko' ? '아레나' : 'Arena', null], [lang === 'ko' ? '광고 제거' : 'Remove Ads', null],
+                              [lang === 'ko' ? '재화' : 'Currency', null], [lang === 'ko' ? '코인' : 'Coins', null]]){
       if (!(await p3.$('.screen.shop'))){
         await p3.evaluate(() => [...document.querySelectorAll('button')].find(x => /상점|Shop/.test(x.innerText || '')).click());
         await p3.waitForSelector('.screen.shop .shop-head', { timeout: 10000 }); await wait(600);
       }
-      await tap(p3, lang === 'ko' ? '일반' : 'Cash', '.shop-tabs.pay'); await wait(200);
-      const okTab = await tap(p3, tab, '.shop'); await wait(200);
-      if (sub) await tap(p3, sub, '.shop-tabs.sub');
+      const okTab = await goNav(p3, tab);
+      if (sub) await tap(p3, sub, '.shop-chips');
       await wait(400);
-      // 넘치면 내려서 볼 수 있어야 한다 — 하나씩 화면으로 데려와 잰다
-      const bad = await p3.evaluate(() => [...document.querySelectorAll('.shop .shop-btn, .shop .pr')].filter(e => {
+      // 넘치면 내려서 볼 수 있어야 한다 — 하나씩 화면으로 데려와 잰다 (아래 메뉴 글자도)
+      const bad = await p3.evaluate(() => [...document.querySelectorAll('.shop .shop-btn, .shop .pr, .shop .hero-go, .shop-nav-btn span, .shop-chip')].filter(e => {
         if (!e.offsetParent) return false;
         let r = e.getBoundingClientRect();
         if (r.right < 0 || r.left > innerWidth) return false;      // 옆으로 넘긴 다른 칸
+        // 배너의 다른 장(옆으로 넘겨야 보이는 것)은 배너 상자 밖이라 원래 안 보인다
+        const box = e.closest('.shop-hero');
+        if (box){ const br = box.getBoundingClientRect(); if (r.left >= br.right - 1 || r.right <= br.left + 1) return false; }
         e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         r = e.getBoundingClientRect();
         return e.scrollWidth > e.clientWidth + 1 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5 || r.top < 0;

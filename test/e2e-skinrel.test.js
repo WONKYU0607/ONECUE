@@ -34,11 +34,15 @@ const b = await puppeteer.launch({ executablePath: CHROME, args: ['--no-sandbox'
 const tap = (p, text, root = 'body') => p.evaluate((t, r) => {
   const x = [...document.querySelector(r).querySelectorAll('button')].find(y => (y.textContent || '').trim() === t && y.offsetParent !== null);
   if (!x) return false; x.click(); return true; }, text, root);
-// 지금 화면에 보이는 상품 칸의 버튼들 (옆으로 넘기는 목록이라 **화면 안에 든 칸**만)
+// [stated] 상점 C안(2026-11-28): 격자의 첫 칸을 눌러 뜬 **상세 창의 단추들**
 const cardBtns = p => p.evaluate(() => {
-  const c = [...document.querySelectorAll('.shop-card')].find(e => { const r = e.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1; });
-  return c ? [...c.querySelectorAll('.shop-btn')].map(x => ({ t: x.textContent.trim(), off: x.disabled, on: x.classList.contains('on') })) : null;
+  const s = document.querySelector('.shop-sheet');
+  return s ? [...s.querySelectorAll('.sheet-go')].map(x => ({ t: x.textContent.trim(), off: x.disabled, on: x.classList.contains('on') })) : null;
 });
+const openFirst = async p => {
+  await p.evaluate(() => document.querySelector('.sheet-x')?.click()); await wait(200);
+  await p.evaluate(() => document.querySelector('.shop-grid .shop-item').click()); await wait(400);
+};
 // 앱이 쓰는 모듈 그대로 묻는다 (개발 서버라 같은 모듈 인스턴스)
 const tryOf = (p, k) => p.evaluate(async kind => (await import('/src/state/tryskin.js')).tryOf(kind), k);
 const costume = async p => {
@@ -86,31 +90,31 @@ try {
   console.log('상점 — 일반(결제) 스킨은 웹에서 [앱에서 구매], 입어보기 없음');
   await tap(p, '상점');
   await p.waitForSelector('.screen.shop', { timeout: 10000 }); await wait(1200);
-  await tap(p, '일반', '.shop-tabs.pay'); await wait(300);
-  await tap(p, '스킨', '.shop'); await wait(300);
-  await tap(p, '총격전', '.shop-tabs.sub'); await wait(500);
+  await tap(p, '스킨', '.shop-nav'); await wait(300);
+  await tap(p, '총격전', '.shop-chips'); await wait(500);
+  await openFirst(p);
   let bt = await cardBtns(p);
   assert(bt && bt.length === 1 && bt[0].t === '앱에서 구매' && bt[0].off, `  [앱에서 구매] 하나 (${JSON.stringify(bt)})`);
   const wears = await p.evaluate(() => [...document.querySelectorAll('.shop-btn')].filter(x => /입어보기|입는 중/.test(x.textContent)).length);
   assert(wears === 0, `  입어보기 버튼이 없다 (${wears})`);
 
   console.log('상점 — 코인 스킨은 안 샀으면 [구매] 만, 사면 바로 입는다');
-  await tap(p, '코인', '.shop-tabs.pay'); await wait(300);
-  await tap(p, '스킨', '.shop'); await wait(300);
-  await tap(p, '총격전', '.shop-tabs.sub'); await wait(500);
+  await p.evaluate(() => document.querySelector('.sheet-x')?.click()); await wait(200);
+  await tap(p, '코인', '.shop-nav'); await wait(300);
+  await tap(p, '총격전', '.shop-chips'); await wait(500);
+  await openFirst(p);
   const id = await p.evaluate(async () => (await import('/src/game/skins.js')).coinSkinsOf('gun')[0].id);
   bt = await cardBtns(p);
-  assert(bt && bt.length === 1 && bt[0].t === '구매', `  [구매] 만 (${JSON.stringify(bt)})`);
-  await p.evaluate(() => [...document.querySelectorAll('.shop-card')].find(e => { const r = e.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1; })
-    .querySelector('.shop-btn').click());
-  for (let i = 0; i < 30; i++){ await wait(200); bt = await cardBtns(p); if (bt && bt[0].t !== '구매') break; }
+  assert(bt && bt.length === 1 && /^구매 .*코인$/.test(bt[0].t), `  [구매] 만 (${JSON.stringify(bt)})`);
+  await p.evaluate(() => document.querySelector('.shop-sheet .sheet-go').click());
+  for (let i = 0; i < 30; i++){ await wait(200); bt = await cardBtns(p); if (bt && !/^구매/.test(bt[0].t)) break; }
   assert(bt && bt.length === 1 && bt[0].t === '장착', `  사고 나면 [장착] (${JSON.stringify(bt)})`);
-  await p.evaluate(() => [...document.querySelectorAll('.shop-card')].find(e => { const r = e.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1; })
-    .querySelector('.shop-btn').click());
+  await p.evaluate(() => document.querySelector('.shop-sheet .sheet-go').click());
   await wait(300);
   bt = await cardBtns(p);
   assert(bt && bt[0].t === '장착 중' && bt[0].on, `  [장착 중] (${JSON.stringify(bt)})`);
   assert(await tryOf(p, 'gun') === id, `  게임에서도 그 스킨으로 그린다 (${id})`);
+  await p.evaluate(() => document.querySelector('.sheet-x').click()); await wait(300);
   await backHome(p);
 
   console.log('코스튬 — 산 것만 장착되어 있다');
@@ -142,17 +146,23 @@ try {
     await p.waitForSelector('.screen.home', { timeout: 20000 }); await wait(1500);
     await p.click('.hb-shop');
     await p.waitForSelector('.screen.shop', { timeout: 10000 }); await wait(1200);
-    // 코인 쪽(기본) → 스킨 → 총격전(첫 갈래)
-    await p.evaluate(() => [...document.querySelectorAll('.shop-tabs')].find(e => !e.classList.contains('pay') && !e.classList.contains('sub'))
-      .querySelectorAll('.shop-btn')[1].click()); await wait(300);
-    await p.evaluate(() => document.querySelector('.shop-tabs.sub .shop-btn').click()); await wait(500);
+    // 코인 칸 → 총격전(첫 갈래) → 산 첫 칸의 상세 창 · 칸 아래 [장착 중] 표시
+    await p.evaluate(() => document.querySelectorAll('.shop-nav .shop-nav-btn')[5].click()); await wait(300);
+    await p.evaluate(() => document.querySelector('.shop-chips .shop-chip').click()); await wait(500);
+    const badge = await p.evaluate(() => {
+      const x = document.querySelector('.shop-grid .shop-item .shop-badge'), c = x.closest('.shop-item');
+      const r = x.getBoundingClientRect(), f = c.getBoundingClientRect();
+      return { t: x.textContent.trim(), cut: x.scrollWidth > x.clientWidth + 1, inside: r.right <= f.right + 0.5 && r.left >= f.left - 0.5 };
+    });
+    assert(badge.t === want && !badge.cut && badge.inside, `  칸의 [${badge.t}] 이 안 잘린다 (잘림 ${badge.cut}, 칸 안 ${badge.inside})`);
+    await p.evaluate(() => document.querySelector('.shop-grid .shop-item').click()); await wait(400);
     const fit = await p.evaluate(() => {
-      const c = [...document.querySelectorAll('.shop-card')].find(e => { const r = e.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1; });
-      const x = c.querySelector('.shop-btn'), r = x.getBoundingClientRect(), f = c.querySelector('.shop-card-foot').getBoundingClientRect();
+      const x = document.querySelector('.shop-sheet .sheet-go'), r = x.getBoundingClientRect(), f = document.querySelector('.shop-sheet').getBoundingClientRect();
       return { t: x.textContent.trim(), cut: x.scrollWidth > x.clientWidth + 1 || x.scrollHeight > x.clientHeight + 1,
         inside: r.right <= f.right + 0.5 && r.left >= f.left - 0.5 };
     });
-    assert(fit.t === want && !fit.cut && fit.inside, `  [${fit.t}] 이 버튼·칸 안에 들어간다 (잘림 ${fit.cut}, 칸 안 ${fit.inside})`);
+    assert(fit.t === want && !fit.cut && fit.inside, `  [${fit.t}] 이 버튼·창 안에 들어간다 (잘림 ${fit.cut}, 창 안 ${fit.inside})`);
+    await p.evaluate(() => document.querySelector('.sheet-x').click()); await wait(300);
     await p.click('.shop-head .shop-btn'); await wait(500);
   }
   console.log('e2e-skinrel.test.js 통과');

@@ -83,8 +83,9 @@ try {
     await click('.home-row .cost-entry.q');      await check('퀘스트');   await goBack();
     await click('.home-row .cost-entry.m');      await check('우편함');   await goBack();
     await click('.home-row .cost-entry:nth-child(3)'); await check('코스튬'); await goBack();
-    await click('.hb-shop');                     await check('상점 · 코인');
-    await click('.shop-tabs.pay .shop-btn:nth-child(2)'); await check('상점 · 일반'); await goBack();
+    // [stated] 상점 C안(2026-11-28) — 처음은 추천, 아래 메뉴로 옮겨도 뒤로는 왼쪽 위
+    await click('.hb-shop');                     await check('상점 · 추천');
+    await click('.shop-nav-btn:nth-child(6)');   await check('상점 · 코인'); await goBack();
     await click('.rank-card');                   await check('순위');     await goBack();
     await click('.prof-btn'); await wait(500);
     await click('.prof-link');                   await check('친구');     await goBack();

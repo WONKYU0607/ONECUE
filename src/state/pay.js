@@ -41,6 +41,9 @@ const tell = () => { for (const f of subs){ try { f(state); } catch { /* 무시 
 export const payState = () => state;
 /** 구글이 알려 준 **그 나라 돈으로 된 값** ("₩990", "$0.99"). 모르면 null */
 export const priceOf = sku => prices[sku] || null;
+/** 같은 값의 **숫자**(그 나라 돈). 세트 할인율을 그 나라 값으로 셀 때 쓴다. 모르면 null */
+const nums = {};
+export const priceNumOf = sku => (typeof nums[sku] === 'number' ? nums[sku] : null);
 export function onPay(fn){ subs.add(fn); return () => subs.delete(fn); }
 
 let initP = null;
@@ -59,7 +62,10 @@ export function payInit(){
     } catch { state = 'none'; tell(); return; }
     try {
       const { products } = await N.getProducts({ productIdentifiers: SKUS, productType: m.PURCHASE_TYPE.INAPP });
-      for (const p of products || []) if (p && p.identifier && p.priceString) prices[p.identifier] = p.priceString;
+      for (const p of products || []) if (p && p.identifier && p.priceString){
+        prices[p.identifier] = p.priceString;
+        if (typeof p.price === 'number' && p.price > 0) nums[p.identifier] = p.price;
+      }
     } catch { /* 값을 못 받아도 살 수는 있다 — 결제 창에 값이 나온다 */ }
     state = 'ready'; tell();
     // 앱을 내렸다 올리면 다시 본다 — 결제 대기(편의점 결제 등)가 그사이 끝났을 수 있다 (구글 권장)
@@ -168,4 +174,4 @@ export async function buyCash(sku){
 }
 
 /** **검사 전용** — 상태를 처음으로 */
-export function __resetPay(){ state = 'idle'; initP = null; modP = null; for (const k of Object.keys(prices)) delete prices[k]; }
+export function __resetPay(){ state = 'idle'; initP = null; modP = null; for (const k of Object.keys(prices)) delete prices[k]; for (const k of Object.keys(nums)) delete nums[k]; }
