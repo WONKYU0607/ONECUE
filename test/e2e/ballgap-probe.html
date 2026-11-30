@@ -1,0 +1,79 @@
+<!doctype html>
+<html><head><meta charset="UTF-8"><title>e2e ball gap probe</title></head>
+<body>
+<script type="module">
+// e2e-ballgap.test.js 용: 상대가 공을 몰고 내 쪽(화면 아래)으로 올 때, 내 화면에서 공(그리는 자리)과 상대 발(그리는 자리)이 얼마나 벌어지는지
+import { connectAndWait, startRoom, onGo, getConnection } from '/src/net/connection.js';
+import { Client } from '/src/game/net.js';
+import { SELF, setArena, stepCap, FP, PH_PLAY, PWf, PHf, ARENA } from '/src/game/config.js';
+import { FOOT_OFF, BALL_R } from '/src/game/ball.js';
+const E = window.E2E = { code: null, go: false, rep: null };
+const q = new URLSearchParams(location.search);
+const LAT = +(q.get('lat') || 0), JIT = +(q.get('jit') || 0);
+onGo(() => { E.go = true; setTimeout(runGame, 50); });
+window.start = (mode, code) => { connectAndWait({ mode, code, n: 2, soccer: true, onCode: c => { E.code = c; } }).catch(e => { E.err = String(e); }); };
+window.startRoom = startRoom;
+function runGame(){
+  const conn = getConnection(), tr = conn.transport;
+  SELF.slot = conn.slot; SELF.n = 2; SELF.soccer = true;
+  setArena(2, false, false, true);
+  const client = new Client(tr, [conn.slot]);
+  const d = () => Math.max(0, LAT + (Math.random() * 2 - 1) * JIT);
+  if (LAT || JIT){
+    const send = tr.clientSend.bind(tr); tr.clientSend = m => setTimeout(() => send(m), d());
+    const recv = tr.toClient; tr.toClient = m => setTimeout(() => recv(m), d());
+  }
+  const me = conn.slot, foe = 1 - me, sp = stepCap();
+  let last = performance.now(), nextRd = 0, playF = 0;
+  const gaps = [], behind = []; let prevRy = null; let prevB = null; const steps = []; let selfGap = [];
+  function loop(now){
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    if (client.s.phase !== PH_PLAY && now >= nextRd){ client.setReady(me); client.setGo(me); nextRd = now + 250; }
+    const P = client.pred.p[me], B = client.pred.ball;
+    let vx = 0, vy = 0;
+    if (me === 1){
+      // 공을 잡으러 가고, 잡으면 아래(슬롯0 쪽)로 똑바로
+      if (client.pred.ballOwner === me){ if (P.y > 215 * FP) window.__up = true; if (P.y < 110 * FP) window.__up = false; vy = window.__up ? -sp : sp; }
+      else if (B){ const dx = B.x - (P.x + (PWf >> 1)), dy = B.y - (P.y + (PHf >> 1)); const m = Math.hypot(dx, dy) || 1; vx = Math.round(dx / m * sp); vy = Math.round(dy / m * sp); }
+    } else {
+      // 슬롯0 은 길에서 비켜 옆에 서 있는다
+      const tx = 30 * FP; if (Math.abs(P.x - tx) > FP) vx = P.x > tx ? -sp : sp;
+    }
+    client.input(me, vx, vy, 0);
+    client.ping(now); client.sendInputs(now);
+    client.applyFrames(); client.predict();
+    client.updateRender(client.alpha(now), dt);
+    const rb = client.ballRender(dt);
+    if (client.s.phase === PH_PLAY){
+      playF++;
+      if (rb){ if (prevB){ const st = Math.hypot(rb.x - prevB[0], rb.y - prevB[1]) / FP; if (st < 40) steps.push(st); } prevB = [rb.x, rb.y]; }
+      if (client.s.ballOwner === me && rb && client.rx[me] !== undefined){
+        const fv = [[0,-1],[0,1],[-1,0],[1,0]][client.pred.p[me].face | 0];
+        const wx = client.rx[me] + (PWf >> 1) + fv[0] * FOOT_OFF, wy = client.ry[me] + (PHf >> 1) + fv[1] * FOOT_OFF;
+        selfGap.push(Math.hypot(rb.x - wx, rb.y - wy) / FP);
+      }
+      const s = client.s, f = client.pred.p[foe];
+      // 상대가 공을 갖고 아래(face 1)로 움직이는 중인 프레임만
+      const moved = prevRy !== null && client.ry[foe] !== undefined ? (client.ry[foe] - prevRy) / FP : 0; prevRy = client.ry[foe] ?? null;
+      if (me === 0 && s.ballOwner === foe && f.face === 1 && moved > 0.1 && rb && client.ry[foe] !== undefined){
+        const want = client.ry[foe] + (PHf >> 1) + FOOT_OFF;     // 그려진 몸 기준 공이 있어야 할 자리
+        gaps.push((want - rb.y) / FP);                            // + = 공이 몸 쪽(위)으로 처져 있다
+        const ballFoot = rb.y / FP + BALL_R / FP, foot = client.ry[foe] / FP + ARENA.ph;
+        behind.push(ballFoot <= foot ? 1 : 0);
+      }
+    }
+    if (playF < 1500) requestAnimationFrame(loop);
+    else {
+      const avg = a => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+      const srt = [...gaps].sort((a, b) => a - b);
+      E.rep = { slot: me, rtt: Math.round(client.rtt), n: gaps.length, gapAvg: +avg(gaps).toFixed(2),
+        gapP90: srt.length ? +srt[Math.floor(srt.length * 0.9)].toFixed(2) : null,
+        behindPct: +(avg(behind) * 100).toFixed(1),
+        stepMax: +Math.max(...steps).toFixed(2), jumps6: steps.filter(x => x > 6).length, jumps4: steps.filter(x => x > 4).length,
+        selfN: selfGap.length, selfGapAvg: +avg(selfGap).toFixed(2), selfGapMax: selfGap.length ? +Math.max(...selfGap).toFixed(2) : null };
+    }
+  }
+  requestAnimationFrame(loop);
+}
+window.READY = true;
+</script></body></html>

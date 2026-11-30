@@ -18,7 +18,8 @@ import {
   lerp,
   stepCap,
   teamOf,
-  BUFF, BUFF_DEF, MELEE_SPD } from './config.js';
+  BUFF, BUFF_DEF, MELEE_SPD, PWf, PHf } from './config.js';
+import { FOOT_OFF, faceVec } from './ball.js';
 import {
   NOIN,
   checksum,
@@ -913,6 +914,29 @@ export class Client {
     const b = (this.s && this.s.ball) || (this.pred && this.pred.ball);
     if (!b) return null;
     if (!this.rb) this.rb = { x: b.x, y: b.y };
+    // [stated] **누가 잡고 있는 공은 그려진 주인의 발밑에 붙인다** (2026-12-01, 그리기 전용 — 시뮬·체크섬 무관).
+    // 몸은 '현재' 로 그리는데 공은 확정본(과거)이라, 공을 몰고 달리면 공이 몸 쪽으로 처졌다.
+    // 실측(상대가 공을 몰고 내 쪽으로 달릴 때): 공 밑이 발보다 뒤(위)라 몸에 가려지는 프레임
+    // 편도 0ms 73% · 40ms 67% · 110ms 70%, 처짐 평균 0.6~3.3px · 상위 10% 2.8~7px (발 앞 여유는 1.2px 뿐).
+    // 누가 잡았는지는 **확정본**으로 본다(예측은 상대 입력을 몰라 주인이 왔다 갔다 한다).
+    // 방향은 **그려지는 몸과 같은 것**(예측본 face). 잡는 순간의 차이는 0.05초에 녹여 툭 붙지 않게
+    const o = this.s ? this.s.ballOwner : -1;
+    const op = o >= 0 && this.pred && this.pred.p && this.pred.p[o];
+    if (op && this.rx && this.rx[o] !== undefined && this.ry[o] !== undefined){
+      const [fx, fy] = faceVec(op.face);
+      const tx = this.rx[o] + (PWf >> 1) + fx * FOOT_OFF, ty = this.ry[o] + (PHf >> 1) + fy * FOOT_OFF;
+      if (this.heldBy !== o){
+        this.heldBy = o;
+        this.bOff = { x: this.rb.x - tx, y: this.rb.y - ty };
+        // 킥오프처럼 멀리서 붙는 건 바로 붙인다
+        if (this.bOff.x * this.bOff.x + this.bOff.y * this.bOff.y > (40 * FP) * (40 * FP)) this.bOff = { x: 0, y: 0 };
+      }
+      const kk = Math.exp(-Math.min(dt, 0.1) / 0.05);
+      this.bOff.x *= kk; this.bOff.y *= kk;
+      this.rb.x = tx + this.bOff.x; this.rb.y = ty + this.bOff.y;
+      return this.rb;
+    }
+    this.heldBy = -1;
     const k = 1 - Math.exp(-SMOOTH_RATE * Math.min(dt, 0.1));
     this.rb.x += (b.x - this.rb.x) * k;
     this.rb.y += (b.y - this.rb.y) * k;
