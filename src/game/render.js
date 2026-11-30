@@ -802,10 +802,11 @@ export function createRenderer(canvas){
   // [stated] **팀전에서 우리 편·상대를 발밑 고리로 가른다** (2026-12-01) — 칼전 2대2·3대3, 축구 2대2.
   // 다들 자기가 고른 색(또는 산 스킨)으로 나와 누가 우리 편인지 안 보였다. 색·스킨은 그대로 두고
   // **땅에 까는 고리**만 그린다: 내 화면에서 우리 편은 늘 파랑, 상대는 늘 빨강.
-  // 총격전은 진영이 갈려 있어 안 그린다. 사람보다 먼저(땅 높이) 그린다
+  // [stated] **1대1 에도 그린다** (같은 날 — "1대1도 올리는 거 괜찮은 것 같음"): 칼전·축구 1대1
+  // 총격전은 진영이 갈려 있어, 개인전은 다 상대라 안 그린다. 사람보다 먼저(땅 높이) 그린다
   const RING_ALLY = '79,179,255', RING_FOE = '255,87,87';
   function drawTeamRings(s, rx, ry){
-    if (!(s.n > 2) || s.ffa || !(s.melee || s.soccer)) return;
+    if (s.ffa || !(s.melee || s.soccer)) return;
     const n = s.p.length, myT = teamOf(SELF.slot, n);
     const rw = ARENA.pw * 0.78, rh = rw * 0.36;
     for (let i = 0; i < n; i++){
