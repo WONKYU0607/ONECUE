@@ -799,6 +799,31 @@ export function createRenderer(canvas){
     }
   }
 
+  // [stated] **팀전에서 우리 편·상대를 발밑 고리로 가른다** (2026-12-01) — 칼전 2대2·3대3, 축구 2대2.
+  // 다들 자기가 고른 색(또는 산 스킨)으로 나와 누가 우리 편인지 안 보였다. 색·스킨은 그대로 두고
+  // **땅에 까는 고리**만 그린다: 내 화면에서 우리 편은 늘 파랑, 상대는 늘 빨강.
+  // 총격전은 진영이 갈려 있어 안 그린다. 사람보다 먼저(땅 높이) 그린다
+  const RING_ALLY = '79,179,255', RING_FOE = '255,87,87';
+  function drawTeamRings(s, rx, ry){
+    if (!(s.n > 2) || s.ffa || !(s.melee || s.soccer)) return;
+    const n = s.p.length, myT = teamOf(SELF.slot, n);
+    const rw = ARENA.pw * 0.78, rh = rw * 0.36;
+    for (let i = 0; i < n; i++){
+      const p = s.p[i];
+      if (!p || p.hp <= 0) continue;
+      const x = (rx[i] === undefined ? p.x : rx[i]) / FP;
+      const y = (ry[i] === undefined ? p.y : ry[i]) / FP;
+      const cx = (x + ARENA.pw / 2) * RS, cy = (fy(y, ARENA.ph) + ARENA.ph - rh * 0.35) * RS;
+      const rgb = teamOf(i, n) === myT ? RING_ALLY : RING_FOE;
+      const ghost = (s.off || [])[i] ? 0.35 : 1;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rw * RS, rh * RS, 0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${rgb},${0.28 * ghost})`; ctx.fill();
+      ctx.lineWidth = Math.max(1, 0.8 * RS);
+      ctx.strokeStyle = `rgba(${rgb},${0.95 * ghost})`; ctx.stroke();
+    }
+  }
+
   // **내 캐릭터 발밑에 "나"** 를 띄운다. 6인전이면 색만으로는 누가 나인지 헷갈린다.
   // 머리 위는 체력바가 쓰므로 아래로 내렸고, 전투 중에도 계속 보인다
   function drawMeMark(s, rx, ry){
@@ -1284,6 +1309,7 @@ export function createRenderer(canvas){
     // [stated] **튜토리얼 투척 설명으로 판이 멈춘 동안은 깜빡이지 않는다** (2026-11-23) — 맞은 직후 깜빡임(`invul`)이
     // 꺼진 쪽에서 멈추면 설명 내내 캐릭터가 사라져 보였다. 멈춘 동안은 늘 그린다
     noBlink = !!s.tutoPause;
+    drawTeamRings(s, rx, ry);
     const drawP = i => {
       // [stated] 디버그 **입어보기**는 내 캐릭터에만, 그리기 단계에서만 적용한다
       // (시뮬 상태를 바꾸면 체크섬이 갈려 판이 깨진다)

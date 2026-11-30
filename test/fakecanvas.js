@@ -34,6 +34,7 @@ export function makeFakeCanvas(){
     rotate(...a){ check('rotate', a); },
     scale(...a){ check('scale', a); },
     arc(...a){ check('arc', a); },
+    ellipse(...a){ check('ellipse', a); },
     moveTo(...a){ check('moveTo', a); },
     lineTo(...a){ check('lineTo', a); },
     closePath(){ calls.push({ name: 'closePath', args: [] }); },
