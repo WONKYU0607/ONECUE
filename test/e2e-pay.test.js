@@ -199,6 +199,9 @@ try {
   assert((await api('pay1', '&act=__get')).v.tk === tk0 + 3, `  티켓 3장 (${tk0} → ${(await api('pay1', '&act=__get')).v.tk}) 마지막 결제 ${JSON.stringify(calls[calls.length - 1] && calls[calls.length - 1].sku)} 문구 "${await note(p)}" 단추 ${await p.evaluate(() => JSON.stringify([...document.querySelectorAll('.money-row .shop-btn')].map(x => [x.textContent, x.disabled])))} 메뉴 ${await p.evaluate(() => document.querySelector('.shop-nav .on')?.textContent)}`);
 
   console.log('광고 제거를 샀으면 PVP 칸에서 광고 없이 바로 받는다');
+  // [stated] 2026-11-30 — 추천이 아닌 칸(재화)에서 왼쪽 위 뒤로는 추천으로, 한 번 더 누르면 홈
+  await p.click('.shop-head .shop-btn'); await wait(400);
+  assert(await p.evaluate(() => document.querySelector('.shop-nav .on')?.textContent) === '추천', '  재화 칸에서 뒤로 → 추천');
   await p.click('.shop-head .shop-btn');
   await p.waitForSelector('.screen.home', { timeout: 10000 });
   // 티켓 0 장 — 서버와 기기 사본 둘 다 (adticket 검사와 같은 방식)

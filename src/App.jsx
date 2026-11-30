@@ -136,13 +136,15 @@ export default function App(){
 
   // [stated] **모든 버튼에 누르는 소리.** 화면마다 붙이면 빠뜨리는 곳이 생기므로
   // 문서 전체에서 한 번만 듣는다. 캔버스 안 버튼은 캔버스가 따로 소리를 낸다
+  // [stated] **누를 때(pointerdown)가 아니라 눌렸을 때(click)** (2026-11-30) — 목록을 끌어 넘기다
+  // 손가락이 버튼 위에서 시작하면 끌기만 했는데도 누르는 소리가 났다. 끌면 click 이 안 생긴다
   useEffect(() => {
     const onTap = e => {
       const el = e.target && e.target.closest && e.target.closest('button, .menu-btn, .rank-card');
       if (el && !el.disabled) sfx.tap?.();
     };
-    document.addEventListener('pointerdown', onTap, true);
-    return () => document.removeEventListener('pointerdown', onTap, true);
+    document.addEventListener('click', onTap, true);
+    return () => document.removeEventListener('click', onTap, true);
   }, []);
 
   // [stated] **로비 배경음.** 게임 화면에서는 게임이 알아서 갈아탄다(축구 곡).

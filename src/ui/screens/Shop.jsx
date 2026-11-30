@@ -14,8 +14,7 @@
 // [stated] **팀 이름은 넣지 않는다.** 그림과 값만 보여준다.
 import { useState, useEffect, useRef } from 'react';
 import { setInnerBack, releaseInnerBack, pushOverlayBack } from '../../state/back.js';
-// 화면 단계(메뉴 칸)는 접지 않는다 — 하단 뒤로가기는 App 이 홈으로 보낸다. 상세 창은 위에 뜬 창이라 따로 닫는다
-const NO_INNER = () => false;
+// 추천이 아닌 칸에서 뒤로가기는 추천으로(아래 `toHome`), 추천에서는 App 이 홈으로 보낸다. 상세 창은 위에 뜬 창이라 따로 닫는다
 import { DEBUG_TRY_SKIN, tryOf, setTry } from '../../state/tryskin.js';
 import { coinSkinsOf, coinArenasOf } from '../../game/skins.js';
 import { buySkin, buyTicket, refreshCoin, coinNow, onCoin, noadsNow, onNoads } from '../../state/questclient.js';
@@ -229,9 +228,22 @@ export default function Shop({ onBack }){
   const [worn, setWorn] = useState(0);
   void worn;   // 눌렀을 때 다시 그리려고 둔다
 
-  setInnerBack(NO_INNER);
+  // [stated] **추천이 아닌 칸에서 뒤로 = 추천으로** (2026-11-30) — 광고 제거 칸에서 왼쪽 위 뒤로를 누르니
+  // 추천으로 안 가고 상점이 통째로 닫혔다. 왼쪽 위 뒤로와 하단 뒤로가기가 같게 간다. 추천에서 뒤로 = 홈
+  const main = useRef(null);
+  const navNow = useRef(nav);
+  navNow.current = nav;
+  const toHome = useRef(null);
+  if (!toHome.current) toHome.current = () => {
+    if (navNow.current === 'home') return false;
+    setNav('home'); setNote('');
+    if (main.current) main.current.scrollTop = 0;
+    return true;
+  };
+  setInnerBack(toHome.current);
   // **내가 건 것일 때만** 푼다 — 그냥 null 로 지우면 먼저 그려진 홈의 것까지 지워진다 (`back.js`)
-  useEffect(() => () => releaseInnerBack(NO_INNER), []);
+  useEffect(() => () => releaseInnerBack(toHome.current), []);
+  const headBack = () => { if (!toHome.current()) onBack(); };
   // 상세 창은 **위에 뜬 창** — 하단 뒤로가기는 창부터 닫는다 (프로필 창과 같은 방식)
   useEffect(() => {
     if (!detail) return undefined;
@@ -239,7 +251,6 @@ export default function Shop({ onBack }){
   }, [!!detail]);
 
   // 메뉴를 옮기면 맨 위부터
-  const main = useRef(null);
   const go = (k, s) => {
     setNav(k); setNote('');
     if (s) setSub(s);
@@ -558,7 +569,7 @@ export default function Shop({ onBack }){
     <div className="screen list shop">
       {/* [stated] **뒤로는 좌상단, 코인은 우상단** — 퀘스트·우편함 화면과 같은 자리 */}
       <div className="shop-head">
-        <button className="shop-btn back" aria-label={t('common.back')} onClick={onBack}><Chevron left /></button>
+        <button className="shop-btn back" aria-label={t('common.back')} onClick={headBack}><Chevron left /></button>
         <h1 className="shop-title">{t('shop.title')}</h1>
         <span className="coin-tag">{coin.toLocaleString()}</span>
       </div>

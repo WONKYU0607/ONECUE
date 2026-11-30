@@ -82,14 +82,16 @@ export default function Splash({ onDone }){
     <div
       className={'screen splash cover' + (ready ? ' ready' : '')}
       style={{ backgroundImage: `url(assets/splash-${ko ? 'ko' : 'en'}.webp)` }}
-      onPointerDown={start}
+      // [stated] **누를 때(pointerdown)가 아니라 뗄 때(click) 넘어간다** (2026-11-30) — 누르는 순간 홈이 뜨면
+      // 같은 손가락을 뗄 때 **홈 화면의 그 자리 버튼까지 눌렸다**
+      onClick={start}
       role="button"
       tabIndex={0}
       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') start(); }}
     >
       {/* [stated] **강제 업데이트** — 버튼은 [업데이트] 하나뿐. 뒤로가기는 앱 종료(App) */}
       {mustUpd && (
-        <div className="modal-back upd-gate" onPointerDown={e => e.stopPropagation()}>
+        <div className="modal-back upd-gate" onClick={e => e.stopPropagation()}>
           <div className="modal ask">
             <p className="ask-t">{t('upd.title')}</p>
             <p className="ask-d">{t('upd.body')}</p>

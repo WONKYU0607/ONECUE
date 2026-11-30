@@ -1218,10 +1218,11 @@ export function createRenderer(canvas){
       }
     }
 
-    // 축구공. **굴림 각도는 여기서만 쓴다** — 시뮬 상태에 넣으면 체크섬이 갈린다
-    if (ARENA.soccer && s.ball){
-      // **그리기용 위치를 쓴다.** 시뮬 좌표를 그대로 그리면 서버 보정마다 순간이동한다
-      const rb = extra.ball || s.ball;
+    // 축구공. **굴림 각도는 여기서만 쓴다** — 시뮬 상태에 넣으면 체크섬이 갈린다.
+    // 그리는 **순서**는 아래 사람 그리는 곳에서 정한다 (공이 사람 앞인지 뒤인지)
+    // **그리기용 위치를 쓴다.** 시뮬 좌표를 그대로 그리면 서버 보정마다 순간이동한다
+    const rb = ARENA.soccer && s.ball ? (extra.ball || s.ball) : null;
+    const drawBall = () => {
       const ang = roll(rb);
       const bx = rb.x / FP, by = fy(rb.y / FP, 0);
       const r = BALL_R / FP;
@@ -1235,7 +1236,7 @@ export function createRenderer(canvas){
       } else {
         circle(bx, by, r, '#f2f2f2');
       }
-    }
+    };
     if (VIEW.grid){
       for (let c = 0; c <= GRID_COLS; c++) px(cellX(c), GRID_Y0, 0.4, GRID_CH*GRID_ROWS, 'rgba(255,255,255,0.14)');
       for (let r = 0; r <= GRID_ROWS; r++) px(GRID_X0, cellY(r), GRID_CW*GRID_COLS, 0.4, 'rgba(255,255,255,0.14)');
@@ -1283,12 +1284,29 @@ export function createRenderer(canvas){
     // [stated] **튜토리얼 투척 설명으로 판이 멈춘 동안은 깜빡이지 않는다** (2026-11-23) — 맞은 직후 깜빡임(`invul`)이
     // 꺼진 쪽에서 멈추면 설명 내내 캐릭터가 사라져 보였다. 멈춘 동안은 늘 그린다
     noBlink = !!s.tutoPause;
-    for (let i = 0; i < s.p.length; i++){
+    const drawP = i => {
       // [stated] 디버그 **입어보기**는 내 캐릭터에만, 그리기 단계에서만 적용한다
       // (시뮬 상태를 바꾸면 체크섬이 갈려 판이 깨진다)
       const skinOf = (s.skin || [])[i] || (i === SELF.slot ? tryForArena(s) : 0);
       drawPlayer(s.p[i], i, rx[i], ry[i], (s.blind || [])[i] || 0, s.tick, viewOf(s), (s.off || [])[i],
                  skinOf);
+    };
+    if (!rb){
+      for (let i = 0; i < s.p.length; i++) drawP(i);
+    } else {
+      // [stated] **상대가 내 쪽으로 공을 몰고 오면 공이 몸 뒤에 가려졌다** (2026-11-30) — 공을 늘 사람보다
+      // 먼저 그렸다. 위에서 비스듬히 내려다보는 화면이라 **땅에 닿는 자리가 화면 아래쪽일수록 앞**이다.
+      // 발끝(몸 칸 밑변)과 공 밑을 **화면 좌표로** 견준다 — 슬롯1은 화면이 뒤집혀 있어 월드 y 로 견주면 거꾸로 된다.
+      // 공보다 뒤(위쪽)에 선 사람 → 공 → 앞에 선 사람. 같은 쪽끼리는 예전 순서 그대로
+      const ballFoot = fy(rb.y / FP, 0) + BALL_R / FP;
+      const footOf = i => fy((ry[i] === undefined ? s.p[i].y : ry[i]) / FP, ARENA.ph) + ARENA.ph;
+      const front = [];
+      for (let i = 0; i < s.p.length; i++){
+        if (footOf(i) > ballFoot) front.push(i);
+        else drawP(i);
+      }
+      drawBall();
+      for (const i of front) drawP(i);
     }
     drawMiniHp(s, rx, ry);
     drawMeMark(s, rx, ry);

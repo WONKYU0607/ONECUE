@@ -49,8 +49,10 @@ const costume = async p => {
   await tap(p, '코스튬');
   await p.waitForSelector('.screen.cost', { timeout: 10000 }); await wait(500);
 };
+// [stated] 2026-11-30 — 추천이 아닌 칸에서 왼쪽 위 뒤로는 **추천으로**, 추천에서 한 번 더 누르면 홈
 const backHome = async p => {
-  await p.click('.shop-head .shop-btn');
+  await p.click('.shop-head .shop-btn'); await wait(400);
+  if (await p.$('.screen.shop')) await p.click('.shop-head .shop-btn');
   await p.waitForSelector('.screen.home', { timeout: 10000 }); await wait(500);
 };
 

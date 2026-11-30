@@ -85,7 +85,11 @@ try {
     await click('.home-row .cost-entry:nth-child(3)'); await check('코스튬'); await goBack();
     // [stated] 상점 C안(2026-11-28) — 처음은 추천, 아래 메뉴로 옮겨도 뒤로는 왼쪽 위
     await click('.hb-shop');                     await check('상점 · 추천');
-    await click('.shop-nav-btn:nth-child(6)');   await check('상점 · 코인'); await goBack();
+    // [stated] 2026-11-30 — 추천이 아닌 칸에서 뒤로가기는 추천으로, 한 번 더 누르면 홈
+    await click('.shop-nav-btn:nth-child(6)');   await check('상점 · 코인');
+    await p.evaluate(() => history.back()); await wait(600);
+    assert(!!(await p.$('.screen.shop')), `  [${w}·${lang}] 상점 · 코인에서 뒤로가기 → 상점에 남는다(추천)`);
+    await goBack();
     await click('.rank-card');                   await check('순위');     await goBack();
     await click('.prof-btn'); await wait(500);
     await click('.prof-link');                   await check('친구');     await goBack();
