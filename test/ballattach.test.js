@@ -64,6 +64,26 @@ console.log('잡는 순간은 툭 붙지 않고 짧게 녹인다');
   assert(Math.hypot(bf.x - wf.x, bf.y - wf.y) / FP < 0.05, '  40px 넘게 떨어진 곳(킥오프)은 바로 붙인다');
 }
 
+console.log('골 뒤 킥오프: 40px 안쪽이어도 미끄러지지 않고 바로 놓인다');
+{
+  // [stated] 2026-12-01 — 골대 안 공(25px 떨어짐)이 킥오프 자리로 0.13초 미끄러져 갔다
+  const c = fake();
+  c.s.goalT = 30; c.s.ballOwner = -1;
+  c.s.ball = { x: 90 * FP, y: 250 * FP, vx: 0, vy: 0 };
+  for (let k = 0; k < 10; k++) R(c);                  // 골 연출 중 — 공은 골대 안
+  // 킥오프: 연출 끝, 먹힌 쪽(0번)이 자기 골대 앞에서 공을 잡고 시작
+  c.s.goalT = 0; c.s.ballOwner = 0;
+  c.rx[0] = 86 * FP; c.ry[0] = 222 * FP; c.pred.p[0].face = 0;
+  const w = want(c, 0);
+  const d0 = Math.hypot(90 * FP - w.x, 250 * FP - w.y) / FP;
+  const b = R(c);
+  assert(d0 < 40 && Math.hypot(b.x - w.x, b.y - w.y) / FP < 0.01, `  첫 프레임에 바로 발밑 (떨어져 있던 거리 ${d0.toFixed(1)}px)`);
+  // 골 연출이 아닐 때 주인이 바뀌면(태클로 뺏음) 예전처럼 짧게 녹인다
+  c.s.ballOwner = 1; c.rx[1] = c.rx[0] + 6 * FP; c.ry[1] = c.ry[0] - 4 * FP;
+  const b1 = R(c), w1 = want(c, 1);
+  assert(Math.hypot(b1.x - w1.x, b1.y - w1.y) / FP > 0.5, '  태클로 뺏으면 첫 프레임은 아직 녹이는 중 (툭 안 붙음)');
+}
+
 console.log('놓는 순간(슛) 공이 뒤로 안 튄다');
 {
   // [stated] 2026-12-01 — 붙여 그리던 자리(현재 몸)에서 확정본 공(과거, 몸보다 3px 뒤)으로 바로 따라가 뒤로 튀었다

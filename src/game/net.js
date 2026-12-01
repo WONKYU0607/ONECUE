@@ -921,13 +921,19 @@ export class Client {
     // 누가 잡았는지는 **확정본**으로 본다(예측은 상대 입력을 몰라 주인이 왔다 갔다 한다).
     // 방향은 **그려지는 몸과 같은 것**(예측본 face). 잡는 순간의 차이는 0.05초에 녹여 툭 붙지 않게
     const o = this.s ? this.s.ballOwner : -1;
+    // [stated] **골 뒤 킥오프에서 공이 0.13초 미끄러져 제자리로 갔다** (2026-12-01, 위 붙이기의 뒤탈) — 골대 안 공과
+    // 킥오프 자리가 40px 안쪽이라 '바로 붙이기' 에 안 걸렸다. 사람은 골 연출이 끝나는 프레임에 바로 옮기는데
+    // (`updateRender`) 공만 미끄러졌다 → 확정본의 골 연출이 끝나는 그 프레임에 공도 바로 놓는다
+    const gT = this.s ? (this.s.goalT | 0) : 0;
+    const kickoff = (this.bGoalT | 0) > 0 && gT === 0;
+    this.bGoalT = gT;
     const op = o >= 0 && this.pred && this.pred.p && this.pred.p[o];
     if (op && this.rx && this.rx[o] !== undefined && this.ry[o] !== undefined){
       const [fx, fy] = faceVec(op.face);
       const tx = this.rx[o] + (PWf >> 1) + fx * FOOT_OFF, ty = this.ry[o] + (PHf >> 1) + fy * FOOT_OFF;
-      if (this.heldBy !== o){
+      if (this.heldBy !== o || kickoff){
         this.heldBy = o;
-        this.bOff = { x: this.rb.x - tx, y: this.rb.y - ty };
+        this.bOff = kickoff ? { x: 0, y: 0 } : { x: this.rb.x - tx, y: this.rb.y - ty };
         // 킥오프처럼 멀리서 붙는 건 바로 붙인다
         if (this.bOff.x * this.bOff.x + this.bOff.y * this.bOff.y > (40 * FP) * (40 * FP)) this.bOff = { x: 0, y: 0 };
       }
@@ -944,6 +950,7 @@ export class Client {
       if (this.rOff.x * this.rOff.x + this.rOff.y * this.rOff.y > (40 * FP) * (40 * FP)) this.rOff = null;
     }
     this.heldBy = -1;
+    if (kickoff){ this.rOff = null; this.rb.x = b.x; this.rb.y = b.y; return this.rb; }
     if (this.rOff){
       const kr = Math.exp(-Math.min(dt, 0.1) / 0.1);
       const nx = b.x + this.rOff.x * kr, ny = b.y + this.rOff.y * kr;
