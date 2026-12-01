@@ -64,6 +64,33 @@ console.log('잡는 순간은 툭 붙지 않고 짧게 녹인다');
   assert(Math.hypot(bf.x - wf.x, bf.y - wf.y) / FP < 0.05, '  40px 넘게 떨어진 곳(킥오프)은 바로 붙인다');
 }
 
+console.log('놓는 순간(슛) 공이 뒤로 안 튄다');
+{
+  // [stated] 2026-12-01 — 붙여 그리던 자리(현재 몸)에서 확정본 공(과거, 몸보다 3px 뒤)으로 바로 따라가 뒤로 튀었다
+  const c = fake();
+  R(c);
+  c.s.ballOwner = 1;
+  c.s.ball = { ...want(c, 1) };
+  for (let k = 0; k < 30; k++) R(c);
+  const at = { ...R(c) };
+  // 슛 확정: 주인 없음, 확정본 공은 그려진 발밑보다 3px 뒤(위)에서 아래로 날아간다
+  c.s.ballOwner = -1;
+  c.s.ball = { x: at.x, y: at.y - 3 * FP, vx: 0, vy: Math.round(3.45 * FP) };
+  let prev = at.y, worst = 0;
+  // 확정본은 묶음으로 띄엄띄엄 온다(3틱씩) — 처음 두 프레임은 공이 놓인 자리에 그대로 있다
+  for (let k = 0; k < 20; k++){
+    if (k % 3 === 2) c.s.ball.y += 3 * 3.45 * FP;     // 슛 속도 3틱치가 한꺼번에
+    const b = R(c);
+    worst = Math.min(worst, (b.y - prev) / FP);
+    prev = b.y;
+  }
+  assert(worst >= 0, `  날아가는 쪽으로만 간다 (가장 뒤로 간 한 프레임 ${worst.toFixed(2)}px)`);
+  c.s.ball.vy = 0;                                    // 공이 섰다
+  for (let k = 0; k < 40; k++) R(c);
+  const b = R(c);
+  assert(Math.abs(b.y - c.s.ball.y) < 0.05 * FP, '  공이 서면 0.5초 안에 확정본 자리로 돌아온다');
+}
+
 console.log('주인이 없으면 예전처럼 확정본 공을 따라간다');
 {
   const c = fake();

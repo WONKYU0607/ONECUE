@@ -936,7 +936,27 @@ export class Client {
       this.rb.x = tx + this.bOff.x; this.rb.y = ty + this.bOff.y;
       return this.rb;
     }
+    // [stated] **놓는 순간(슛·뺏김) 공이 뒤로 한 번 튀었다** (2026-12-01, 위 수정의 뒤탈) — 붙여 그리던 자리(현재 몸)에서
+    // 확정본 공(과거, 몸보다 뒤)으로 바로 따라가 2~3px 뒤로 갔다가 날아갔다(편도 70ms, 내가 찬 공).
+    // → 놓인 순간의 차이를 들고 **확정본 공 + 차이** 로 그리며 차이만 0.1초에 녹인다. 공은 차는 쪽으로 빨리 가므로 뒤로 안 간다
+    if (this.heldBy >= 0){
+      this.rOff = { x: this.rb.x - b.x, y: this.rb.y - b.y };
+      if (this.rOff.x * this.rOff.x + this.rOff.y * this.rOff.y > (40 * FP) * (40 * FP)) this.rOff = null;
+    }
     this.heldBy = -1;
+    if (this.rOff){
+      const kr = Math.exp(-Math.min(dt, 0.1) / 0.1);
+      const nx = b.x + this.rOff.x * kr, ny = b.y + this.rOff.y * kr;
+      // 확정본은 묶음으로 띄엄띄엄 와서 공이 몇 프레임 제자리일 때가 있다 — 그때 차이만 녹이면 그만큼 뒤로 간다.
+      // **공이 날아가는 반대쪽으로는 안 움직인다**: 그 프레임은 제자리에 두고 차이를 다시 잰다
+      if ((nx - this.rb.x) * (b.vx || 0) + (ny - this.rb.y) * (b.vy || 0) < 0){
+        this.rOff.x = this.rb.x - b.x; this.rOff.y = this.rb.y - b.y;
+        return this.rb;
+      }
+      this.rOff.x *= kr; this.rOff.y *= kr;
+      if (Math.abs(this.rOff.x) < 0.02 * FP && Math.abs(this.rOff.y) < 0.02 * FP) this.rOff = null;
+      else { this.rb.x = nx; this.rb.y = ny; return this.rb; }
+    }
     const k = 1 - Math.exp(-SMOOTH_RATE * Math.min(dt, 0.1));
     this.rb.x += (b.x - this.rb.x) * k;
     this.rb.y += (b.y - this.rb.y) * k;
