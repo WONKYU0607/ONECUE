@@ -64,4 +64,38 @@ for (const [n, k] of [[4, 'ffa'], [6, 'ffa'], [2, 'gun'], [4, 'gun'], [6, 'gun']
   const r = rings(n, k, 0);
   assert(r === '', `  ${k} ${n}명: 고리 없음 (${r || '없음'})`);
 }
+
+/** 머리 위 체력바 색 세기 — 우리 편 A · 상대 F · 많이 깎임 L */
+const hpCols = (n, kind, viewer, low = -1) => {
+  const melee = kind === 'melee' || kind === 'ffa', ffa = kind === 'ffa';
+  const s = newState(n, melee, ffa, false);
+  s.phase = CFG.PH_PLAY;
+  CFG.SELF.slot = viewer; CFG.SELF.n = n;
+  if (low >= 0) s.p[low].hp = Math.round(s.p[low].hp * 0.2);
+  const fc = makeFakeCanvas();
+  const ctx = fc.canvas.getContext('2d');
+  const cols = { A: 0, F: 0, L: 0 };
+  const fr = ctx.fillRect.bind(ctx);
+  ctx.fillRect = (...a) => {
+    const c = String(ctx.fillStyle);
+    if (c === `rgb(${ALLY})`) cols.A++; else if (c === `rgb(${FOE})`) cols.F++; else if (c === '#ffa53a') cols.L++;
+    return fr(...a);
+  };
+  const view = createRenderer(fc.canvas);
+  view.resize(390, 844);
+  view.draw(s, '검사', 0.5, { rx: s.p.map(q => q.x), ry: s.p.map(q => q.y) }, stick, noDrag, null, () => true,
+    { ammo: () => 3, charge: { on: false, k: -1, ch: 0, out: false }, juice: null, tuning: false, watching: false });
+  return `A${cols.A} F${cols.F} L${cols.L}`;
+};
+
+console.log('고리가 나오는 칼전 판은 머리 위 체력바도 팀 색 (많이 깎이면 주황)');
+assert(hpCols(4, 'melee', 0) === 'A2 F2 L0', `  칼전 2대2, 슬롯0: ${hpCols(4, 'melee', 0)}`);
+assert(hpCols(4, 'melee', 2) === 'A2 F2 L0', `  칼전 2대2, 슬롯2: ${hpCols(4, 'melee', 2)}`);
+assert(hpCols(2, 'melee', 1) === 'A1 F1 L0', `  칼전 1대1, 슬롯1: ${hpCols(2, 'melee', 1)}`);
+assert(hpCols(6, 'melee', 0, 4) === 'A3 F2 L1', `  칼전 3대3, 상대 한 명이 20%: ${hpCols(6, 'melee', 0, 4)}`);
+console.log('개인전·총격전 체력바는 예전 그대로(캐릭터 색)');
+for (const [n, k] of [[4, 'ffa'], [2, 'gun'], [4, 'gun']]){
+  const r = hpCols(n, k, 0);
+  assert(r === 'A0 F0 L0', `  ${k} ${n}명: 팀 색 없음 (${r})`);
+}
 console.log('teamring.test.js 통과');

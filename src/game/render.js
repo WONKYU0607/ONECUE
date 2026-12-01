@@ -795,7 +795,15 @@ export function createRenderer(canvas){
       const col = viewOf(s)[i];
       // 많이 깎이면 색이 죽는다 — 위험한지 한눈에 보이게
       const frac = p.hp / MAXHP;
-      px(bx, by, w, BH, frac > 0.3 ? TEAMS[col].m : '#f0645a');
+      // [stated] **발밑 고리가 나오는 판(칼전 1대1·2대2·3대3)은 체력바도 팀 색** (2026-12-01) —
+      // 캐릭터 색을 따르면 빨강 캐릭터 우리 편 위에 빨간 막대가 떠 상대(빨간 고리)와 헷갈렸다.
+      // 그 판에서는 많이 깎였을 때 색을 **주황**으로 — 빨강은 이제 '상대' 라는 뜻이라 쓰면 안 된다
+      if (ringMode(s)){
+        const ally = teamOf(i, s.p.length) === teamOf(SELF.slot, s.p.length);
+        px(bx, by, w, BH, frac > 0.3 ? (ally ? HP_ALLY : HP_FOE) : HP_LOW);
+      } else {
+        px(bx, by, w, BH, frac > 0.3 ? TEAMS[col].m : '#f0645a');
+      }
     }
   }
 
@@ -805,8 +813,11 @@ export function createRenderer(canvas){
   // [stated] **1대1 에도 그린다** (같은 날 — "1대1도 올리는 거 괜찮은 것 같음"): 칼전·축구 1대1
   // 총격전은 진영이 갈려 있어, 개인전은 다 상대라 안 그린다. 사람보다 먼저(땅 높이) 그린다
   const RING_ALLY = '79,179,255', RING_FOE = '255,87,87';
+  const HP_ALLY = `rgb(${RING_ALLY})`, HP_FOE = `rgb(${RING_FOE})`, HP_LOW = '#ffa53a';
+  /** 발밑 고리(와 팀 색 체력바)를 쓰는 판인가 — 칼전·축구, 개인전 빼고 */
+  const ringMode = s => !s.ffa && !!(s.melee || s.soccer);
   function drawTeamRings(s, rx, ry){
-    if (s.ffa || !(s.melee || s.soccer)) return;
+    if (!ringMode(s)) return;
     const n = s.p.length, myT = teamOf(SELF.slot, n);
     const rw = ARENA.pw * 0.78, rh = rw * 0.36;
     for (let i = 0; i < n; i++){
@@ -1318,22 +1329,19 @@ export function createRenderer(canvas){
       drawPlayer(s.p[i], i, rx[i], ry[i], (s.blind || [])[i] || 0, s.tick, viewOf(s), (s.off || [])[i],
                  skinOf);
     };
-    if (!rb){
-      for (let i = 0; i < s.p.length; i++) drawP(i);
-    } else {
-      // [stated] **상대가 내 쪽으로 공을 몰고 오면 공이 몸 뒤에 가려졌다** (2026-11-30) — 공을 늘 사람보다
-      // 먼저 그렸다. 위에서 비스듬히 내려다보는 화면이라 **땅에 닿는 자리가 화면 아래쪽일수록 앞**이다.
-      // 발끝(몸 칸 밑변)과 공 밑을 **화면 좌표로** 견준다 — 슬롯1은 화면이 뒤집혀 있어 월드 y 로 견주면 거꾸로 된다.
-      // 공보다 뒤(위쪽)에 선 사람 → 공 → 앞에 선 사람. 같은 쪽끼리는 예전 순서 그대로
-      const ballFoot = fy(rb.y / FP, 0) + BALL_R / FP;
-      const footOf = i => fy((ry[i] === undefined ? s.p[i].y : ry[i]) / FP, ARENA.ph) + ARENA.ph;
-      const front = [];
-      for (let i = 0; i < s.p.length; i++){
-        if (footOf(i) > ballFoot) front.push(i);
-        else drawP(i);
-      }
-      drawBall();
-      for (const i of front) drawP(i);
+    // [stated] **땅에 닿는 자리가 화면 아래쪽일수록 앞에 그린다** — 위에서 비스듬히 내려다보는 화면이다.
+    //  - 공 (2026-11-30): 상대가 내 쪽으로 공을 몰고 오면 공이 몸 뒤에 가려졌다(공을 늘 사람보다 먼저 그렸다)
+    //  - 사람끼리 (2026-12-01): 슬롯 번호 순으로 그려 **뒤에 선 사람이 앞사람 위에** 그려졌다(칼전·축구 몸싸움)
+    // 발끝(몸 칸 밑변)·공 밑을 **화면 좌표로** 견준다 — 슬롯1은 화면이 뒤집혀 있어 월드 y 로 견주면 거꾸로 된다.
+    // 같은 높이면 예전 순서(슬롯 번호, 사람 다음 공)
+    const footOf = i => fy((ry[i] === undefined ? s.p[i].y : ry[i]) / FP, ARENA.ph) + ARENA.ph;
+    const order = [];
+    for (let i = 0; i < s.p.length; i++) order.push({ i, z: footOf(i) });
+    if (rb) order.push({ i: -1, z: fy(rb.y / FP, 0) + BALL_R / FP });
+    order.sort((a, b) => (a.z - b.z) || ((a.i < 0) - (b.i < 0)) || (a.i - b.i));
+    for (const o of order){
+      if (o.i < 0) drawBall();
+      else drawP(o.i);
     }
     drawMiniHp(s, rx, ry);
     drawMeMark(s, rx, ry);
