@@ -1214,7 +1214,9 @@ export function createRenderer(canvas){
     // **soccer 를 빠뜨려 또 한 번** 겪었다 — 시뮬은 축구인데 매 프레임 여기서
     // 총격전 아레나로 되돌려놔서 화면만 총격전이었다.
     // 이 줄은 **매 프레임** 도는 곳이라, 여기서 되돌리면 다른 데서 아무리 맞춰도 소용없다
-    setArena(s && s.n ? s.n : 2, s && s.melee, s && s.ffa, s && s.soccer);
+    // [stated] **2대1(AI 모드 `vsAll`)도 넘긴다** (2026-12-01) — 빠져 있어 그리는 동안만 팀이 '0·1번 대 2번' 으로 갈려
+    // 적 AI(1번)가 우리 편 파랑 고리·체력바로 그려졌다(총격전에선 적인데 등을 보이고 서 있었다). 시뮬은 전부 넘기고 있었다
+    setArena(s && s.n ? s.n : 2, s && s.melee, s && s.ffa, s && s.soccer, s && s.vsAll);
     const j = extra.juice;
     const sh = j ? j.offset() : { x: 0, y: 0 };
     ctx.save();

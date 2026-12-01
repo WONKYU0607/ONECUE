@@ -19,12 +19,14 @@ const stick = { on: false, id: null, nx: 0, ny: 0 };
 const noDrag = { on: false, k: -1, x: 0, y: 0, cell: null, from: null };
 
 /** 고리 색을 그린 순서대로 ('A' 우리 편 / 'F' 상대) */
-const rings = (n, kind, viewer, dead = -1) => {
+const rings = (n, kind, viewer, dead = -1, vsAll = false, off = -1) => {
   const melee = kind === 'melee' || kind === 'ffa', soccer = kind === 'soccer', ffa = kind === 'ffa';
   const s = newState(n, melee, ffa, soccer);
   s.phase = CFG.PH_PLAY;
   CFG.SELF.slot = viewer; CFG.SELF.n = n;
   if (dead >= 0) s.p[dead].hp = 0;
+  if (vsAll) s.vsAll = true;
+  if (off >= 0){ s.off = s.off || new Array(n).fill(0); s.off[off] = 1; }
   const fc = makeFakeCanvas();
   const ctx = fc.canvas.getContext('2d');
   const out = [];
@@ -34,7 +36,7 @@ const rings = (n, kind, viewer, dead = -1) => {
   ctx.stroke = () => {
     if (pendingEllipse){
       const c = String(ctx.strokeStyle);
-      out.push(c.includes(ALLY) ? 'A' : (c.includes(FOE) ? 'F' : '?'));
+      out.push((c.includes(ALLY) ? 'A' : (c.includes(FOE) ? 'F' : '?')) + (/,0\.3\d*\)$/.test(c) ? 'g' : ''));
       pendingEllipse = false;
     }
     return st();
@@ -58,6 +60,17 @@ console.log('칼전·축구 1대1 에도 그린다');
 assert(rings(2, 'soccer', 0) === 'AF', `  축구 1대1, 내가 슬롯0: ${rings(2, 'soccer', 0)}`);
 assert(rings(2, 'soccer', 1) === 'FA', `  축구 1대1, 내가 슬롯1: ${rings(2, 'soccer', 1)}`);
 assert(rings(2, 'melee', 1) === 'FA', `  칼전 1대1, 내가 슬롯1: ${rings(2, 'melee', 1)}`);
+
+console.log('관전·끊긴 사람');
+// 관전자(SELF.slot -1)는 아래쪽 팀(팀0)을 파랑으로 본다
+assert(rings(4, 'melee', -1) === 'AAFF', `  칼전 2대2 관전: ${rings(4, 'melee', -1)}`);
+// 끊긴 사람(유령)은 고리도 흐리게 (몸이 35% 로 흐린 것과 같이)
+assert(rings(4, 'soccer', 0, -1, false, 2) === 'AAFgF', `  축구 2대2, 2번이 끊김: ${rings(4, 'soccer', 0, -1, false, 2)}`);
+
+console.log('AI 모드 2대1(나 혼자 대 AI 둘)은 둘 다 상대');
+// [stated] 2026-12-01 — 그리기가 vsAll 을 안 넘겨 1번 AI 가 우리 편(파랑)으로 그려졌다
+assert(rings(3, 'melee', 0, -1, true) === 'AFF', `  칼전 2대1: ${rings(3, 'melee', 0, -1, true)}`);
+assert(rings(3, 'soccer', 0, -1, true) === 'AFF', `  축구 2대1: ${rings(3, 'soccer', 0, -1, true)}`);
 
 console.log('개인전·총격전은 안 그린다');
 for (const [n, k] of [[4, 'ffa'], [6, 'ffa'], [2, 'gun'], [4, 'gun'], [6, 'gun']]){
