@@ -5,9 +5,9 @@
 //
 // **못 받아도 화면은 떠야 한다** — 서버가 자고 있을 수 있다.
 // 실패를 조용히 삼키면 "눌렀는데 아무 일도 안 일어난다"가 되어 사용자가 앱을 의심한다.
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { listFriends, addFriend, acceptFriend, rejectFriend, removeFriend, cachedFriends } from '../../state/friends.js';
-import useServerRetry from '../useServerRetry.js';
+import useServerRetry, { serverUp } from '../useServerRetry.js';
 import { setInnerBack, releaseInnerBack } from '../../state/back.js';
 // 이 화면 안에는 접을 단계가 없다 — 하단 뒤로가기는 App 이 홈으로 보낸다
 const NO_INNER = () => false;
@@ -28,13 +28,15 @@ export default function Friends({ onBack }){
 
   // [stated] **서버에 못 닿았다(자는 중)** — '연결 못 함' 이 아니라 '접속 중', 깨면 알아서 다시 받는다 (2026-12-03)
   const [net, setNet] = useState(false);
+  // 신청·수락 중이다 — 그사이 '서버 깸' 으로 다시 받은 것이 끝나도 버튼을 다시 켜지 않는다(두 번 눌림 방지)
+  const acting = useRef(false);
   const load = useCallback(async () => {
     const r = await listFriends();
     setData(d => (r && r.ok ? r : (d || { friends: [], reqIn: [], reqOut: [] })));
     const n = !!(r && !r.ok && r.net);
     setNet(n); setOff(!(r && r.ok) && !n);
     if (r && r.ok) setMsg(m => (m === t('err.waitClaim') ? '' : m));   // 서버에 닿았으니 이제 틀린 말
-    setBusy(false);
+    if (!acting.current) setBusy(false);
   }, []);
   useEffect(() => {
     // [stated] **지난번 친구 목록을 먼저 보여 준다** (2026-12-03). 서버 답이 오면 덮어쓴다
@@ -48,10 +50,18 @@ export default function Friends({ onBack }){
   const act = async (fn, arg) => {
     if (busy) return;
     setBusy(true); setMsg('');
+    acting.current = true;
+    // 신청·수락은 서버만 할 수 있다. **서버가 자는 중이면 보내지 않고 바로 알린다** —
+    // 보내면 8초 동안 아무 말 없이 기다리고, 깬 뒤에 그 요청이 처리될 수도 있다(다시 누르면 '이미 신청함')
+    if (net && !(await serverUp())){
+      acting.current = false;
+      setMsg(t('err.waitClaim')); setBusy(false);
+      return;
+    }
     const r = await fn(arg);
-    // 신청·수락은 서버만 할 수 있다 — 서버가 자는 중이면 그렇다고 알린다
     if (!r || !r.ok) setMsg(t(r && r.net ? 'err.waitClaim' : (WHY[r && r.why] || 'fr.fail')));
     else if (fn === addFriend) setMsg(t('fr.sent'));
+    acting.current = false;
     await load();
   };
 

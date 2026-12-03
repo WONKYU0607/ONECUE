@@ -1,10 +1,12 @@
-// [stated] **서버가 자고 있어도 우편함·퀘스트·순위가 지난번 내용으로 바로 보이고, 깨면 알아서 최신으로** (2026-12-03)
+// [stated] **서버가 자고 있어도 우편함·퀘스트·친구·순위가 지난번 내용으로 바로 보이고, 깨면 알아서 최신으로** (2026-12-03)
 //
 // 예전엔 서버가 자는(Render 무료, 15분 놀면 잠듦) 동안 이 화면들이 "서버에 연결하지 못했어요" 로만 보였고,
 // 서버가 깬 뒤에도 나갔다 다시 들어와야 보였다.
 //
 // 앱과 게임 서버 사이에 **끌 수 있는 중계기**를 둔다 — 끄면 요청이 바로 끊긴다(자는 서버처럼 못 닿음).
-// 그동안 진짜 서버에 직접 값을 바꿔 두고, 중계기를 켜면 화면이 그 값으로 바뀌는지 본다
+// 중계기는 **받은 요청을 전부 적어 둔다**(끊은 것도) — 자는 서버에 진짜 요청을 되풀이해 보내지 않는지,
+// 받기·삭제를 보내지 않는지 센다.
+// 친구 목록은 가짜 저장소에 넣을 길이 없어 중계기가 대신 답한다(`/friend?act=list`)
 import { spawn } from 'child_process';
 import http from 'http';
 import { createRequire } from 'module';
@@ -21,16 +23,39 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const GS = 9781, PX = 9782, VP = 5981;
 
 // ── 끌 수 있는 중계기 ──
-let asleep = false;
+let asleep = false, holdMail = 0;
+let frList = [{ uid: 'f1', nick: 'Friendy', score: { gun: 1500, melee: 1100 }, on: true }];
+// 순위: vc1 은 총격전만 기록이 있다(7등). 칼전·축구는 '기록 없음' + 상위 30명
+const RLIST = Array.from({ length: 30 }, (_, i) => ({ rank: i + 1, nick: '랭커' + (i + 1), score: 3000 - i * 10 }));
+const log = [];                                   // { at, path, act }
 const px = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x');
+  const act = u.searchParams.get('act') || '';
+  log.push({ at: Date.now(), path: u.pathname, act });
   if (asleep){ req.socket.destroy(); return; }
-  const up = http.request({ host: '127.0.0.1', port: GS, path: req.url, method: req.method, headers: req.headers }, r2 => {
-    res.writeHead(r2.statusCode, r2.headers); r2.pipe(res);
-  });
-  up.on('error', () => res.destroy());
-  req.pipe(up);
+  if (u.pathname === '/rank'){
+    const me = u.searchParams.get('uid') === 'e2e-uservc1' && u.searchParams.get('kind') === 'gun';
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+    res.end(JSON.stringify(me ? { ok: true, kind: 'gun', rank: 7, total: 500, score: 1500, list: RLIST } : { ok: false, why: '기록 없음', list: RLIST }));
+    return;
+  }
+  if (u.pathname === '/friend' && (act === 'list' || act === '')){
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+    res.end(JSON.stringify({ ok: true, friends: frList, reqIn: [], reqOut: [] }));
+    return;
+  }
+  const go = () => {
+    const up = http.request({ host: '127.0.0.1', port: GS, path: req.url, method: req.method, headers: req.headers }, r2 => {
+      res.writeHead(r2.statusCode, r2.headers); r2.pipe(res);
+    });
+    up.on('error', () => res.destroy());
+    req.pipe(up);
+  };
+  if (holdMail && u.pathname === '/quest' && act === 'mail') setTimeout(go, holdMail); else go();
 });
 await new Promise(r => px.listen(PX, '127.0.0.1', r));
+const since = t0 => log.filter(e => e.at >= t0);
+const countOf = (t0, path, acts) => since(t0).filter(e => e.path === path && (!acts || acts.includes(e.act))).length;
 
 const ps = [spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(GS), E2E_DEBUG: '1', E2E_FAKE_STORE: '1' }, stdio: 'ignore' }),
   spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(VP), '--host', '127.0.0.1', '--strictPort'],
@@ -49,11 +74,15 @@ const today = new Date().toISOString().slice(0, 10);
 const b = await puppeteer.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
 const ctx = await b.createBrowserContext();         // 같은 폰 — 저장소(localStorage)를 이어 쓴다
 const errs = [];
-async function open(u){
+async function open(u, coinC = null){
   const p = await ctx.newPage();
   await p.setViewport({ width: 411, height: 891, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   p.on('pageerror', e => errs.push(e.message.slice(0, 160)));
-  await p.evaluateOnNewDocument(() => { try { localStorage.setItem('duel.lang', 'ko'); localStorage.setItem('duel.settings.v1', JSON.stringify({ tutoDone: true })); } catch { /* 무시 */ } });
+  await p.evaluateOnNewDocument(c => { try {
+    localStorage.setItem('duel.lang', 'ko'); localStorage.setItem('duel.settings.v1', JSON.stringify({ tutoDone: true }));
+    localStorage.setItem('duel.e2e.fr', '1');      // 친구 요청도 검사 계정으로 서버에 보낸다(개발 서버 전용)
+    if (c != null) localStorage.setItem('duel.coin.v1', JSON.stringify({ c, m: 2 }));
+  } catch { /* 무시 */ } }, coinC);
   await p.goto(`http://127.0.0.1:${VP}/?e2e=1&u=${u}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await p.waitForSelector('.screen.splash.ready', { timeout: 30000 });
   await p.click('.screen.splash');
@@ -61,13 +90,22 @@ async function open(u){
   return p;
 }
 const text = p => p.evaluate(() => (document.querySelector('.screen') || document.body).innerText);
+const hintOf = tx => tx.split('\n').find(l => l.includes('서버')) || '없음';
 const mailRows = p => p.evaluate(() => document.querySelectorAll('.mailbox .q-row').length);
+const coinTag = p => p.evaluate(() => (document.querySelector('.coin-tag') || {}).innerText || '');
 const go = async (p, sel, screen) => { await p.click(sel); await p.waitForSelector(screen, { timeout: 10000 }); await wait(300); };
 const home = async p => { await p.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate'))); await p.waitForSelector('.screen.home', { timeout: 10000 }); await wait(300); };
-const OFF = '연결하지 못했어요', WAKING = '서버에 접속 중이에요', CACHED = '지난번에 받은 내용';
+const until = async (fn, ms) => { const end = Date.now() + ms; let v; while (Date.now() < end){ v = await fn(); if (v) return v; await wait(250); } return v; };
+const OFF = '연결하지 못했어요', WAKING = '서버에 접속 중이에요', CACHED = '지난번에 받은 내용', AGAIN = '잠시 후 다시 눌러 주세요';
+const EMPTY = '받을 우편이 없습니다';
+const friendTab = p => p.evaluate(() => { const bt = [...document.querySelectorAll('.rb-tabs .menu-btn')].find(e => e.innerText.includes('친구')); if (bt) bt.click(); return !!bt; });
+const rbNicks = p => p.evaluate(() => [...document.querySelectorAll('.rb-row .rb-nick')].map(e => e.innerText));
+const rbMe = p => p.evaluate(() => (document.querySelector('.rb-me .rb-rank') || {}).innerText || '');
+const rcText = p => p.evaluate(() => [...document.querySelectorAll('.rank-card .rc-rank')].map(e => e.innerText));
+const kindTab = (p, nm) => p.evaluate(n => { const bt = [...document.querySelectorAll('.rb-tabs .menu-btn')].find(e => e.innerText.trim() === n); if (bt) bt.click(); return !!bt; }, nm);
 
 try {
-  console.log('서버가 깨어 있을 때: 우편 2통 · 일일 접속 시간 10분 · 코인 700');
+  console.log('서버가 깨어 있을 때: 우편 2통 · 일일 접속 시간 10분(다 참) · 코인 700 · 친구 1명');
   await put('vc1', { coin: 700, mail: [{ id: 'd:x1', p: 'd', coin: 100, at: Date.now() }, { id: 'w:x2', p: 'w', coin: 300, at: Date.now() }],
                      qd: { key: today, v: { 'd.time': 600 }, got: [] } });
   {
@@ -77,51 +115,93 @@ try {
     assert(await mailRows(p) === 2, `  우편함 2통 (${await mailRows(p)})`);
     await home(p);
     await go(p, '.rank-card', '.rb-wrap'); await wait(1500);   // 순위도 한 번 받아 적는다
+    assert((await rbMe(p)).startsWith('7등'), `  총격전 내 등수 7등 (${await rbMe(p)})`);
+    assert((await rbNicks(p)).includes('랭커1'), '  상위 목록');
+    await friendTab(p);
+    const nk = await until(() => rbNicks(p).then(a => a.includes('Friendy') && a), 6000);
+    assert(nk, `  순위 친구 탭에 Friendy (${nk})`);
+    await home(p);
     await p.close();
   }
 
-  console.log('서버가 잠든 뒤 앱을 새로 켜면: 지난번 내용이 바로 보인다');
+  console.log('서버가 잠든 뒤 앱을 새로 켜면: 지난번 내용이 바로 보이고, 자는 서버에 진짜 요청을 되풀이하지 않는다');
   asleep = true;
   await put('vc1', { mail: [{ id: 'd:x1', p: 'd', coin: 100, at: Date.now() }, { id: 'w:x2', p: 'w', coin: 300, at: Date.now() },
                             { id: 'm:x3', p: 'm', coin: 500, at: Date.now() }] });     // 자는 동안 서버 쪽 값이 바뀐다(3통)
-  const p = await open('vc1');
+  frList = [...frList, { uid: 'f2', nick: 'Newbie', score: { gun: 900, melee: 900 }, on: false }];
+  // 홈 위쪽 바의 코인(950)이 우편함 저장본(700)보다 새것인 경우 — 판 보상·구매는 위쪽 바 값만 바꾼다
+  const p = await open('vc1', 950);
+  {
+    // 홈 순위 칸: 적어 둔 내 등수는 바로, **적어 둔 적 없는(기록 없음) 종목은 예전처럼 '불러오는 중'**
+    // (지난번 목록만 있다고 '기록 없음' 을 띄우면 서버가 깬 뒤 등수로 글자가 튈 수 있다)
+    const rc = await rcText(p);
+    assert(rc[0].startsWith('7등') && rc[1] === '불러오는 중' && rc[2] === '불러오는 중', `  홈 순위 칸 (${rc.join(' | ')})`);
+  }
   {
     await go(p, '.cost-entry.m', '.screen.mailbox');
     await wait(1200);
     const tx = await text(p);
     assert(await mailRows(p) === 2, `  지난번 우편 2통이 바로 보인다 (${await mailRows(p)})`);
-    assert(tx.includes('700'), '  코인도 지난번 값 700');
+    assert(await coinTag(p) === '950', `  코인은 더 새것(위쪽 바 값 950) (${await coinTag(p)})`);
     assert(!tx.includes(OFF), `  "연결하지 못했어요" 가 안 뜬다`);
-    await wait(8000);                                   // 첫 요청이 실패로 끝날 때까지
+    const t0 = Date.now();
+    await wait(16000);
     const tx2 = await text(p);
-    assert(tx2.includes(CACHED) && !tx2.includes(OFF), `  "접속 중 · 지난번에 받은 내용" 안내 (${tx2.split('\n').find(l => l.includes('서버')) || '없음'})`);
-    // 받기는 서버만 한다 — 자는 동안 누르면 그렇다고 알린다
+    assert(tx2.includes(CACHED) && !tx2.includes(OFF), `  "접속 중 · 지난번에 받은 내용" 안내 (${hintOf(tx2)})`);
+    const reads = countOf(t0, '/quest', ['read']), health = countOf(t0, '/health');
+    assert(reads === 0, `  16초 동안 자는 서버에 퀘스트 읽기를 다시 안 보냈다 (${reads}번)`);
+    assert(health >= 3, `  깼는지는 /health 로만 본다 (${health}번)`);
+    // 받기는 서버만 한다 — 자는 동안 누르면 **보내지 않고** 바로 알린다
+    const t1 = Date.now();
     await p.evaluate(() => { const bt = [...document.querySelectorAll('.mailbox .q-row button')][0]; if (bt) bt.click(); });
-    await wait(9000);
-    const tx3 = await text(p);
-    assert(tx3.includes('잠시 후 다시 눌러 주세요'), '  받기를 누르면 "서버에 접속 중이에요. 잠시 후 다시 눌러 주세요"');
+    const said = await until(() => text(p).then(x => x.includes(AGAIN)), 5000);
+    assert(said, `  받기를 누르면 5초 안에 "${AGAIN}" (${((Date.now() - t1) / 1000).toFixed(1)}초)`);
+    assert(countOf(t1, '/quest', ['mail']) === 0, '  받기 요청을 자는 서버에 안 보냈다');
     assert(await mailRows(p) === 2, '  받은 것으로 치지 않는다 (2통 그대로)');
+    assert(!(await p.evaluate(() => [...document.querySelectorAll('.mailbox .q-row button')].some(b => b.disabled))), '  버튼은 다시 눌린다');
   }
 
-  console.log('서버가 깨면: 그 화면 그대로 최신 내용으로 바뀐다 (나갔다 들어올 필요 없음)');
-  asleep = false;
+  console.log('서버가 깨는 순간 받기를 누르면: 받는 동안 버튼이 다시 켜지지 않는다 (두 번 눌림 방지)');
   {
-    let n = 0;
-    for (let i = 0; i < 16 && n !== 3; i++){ await wait(1000); n = await mailRows(p); }
+    holdMail = 6000;                                   // 받기 답을 6초 늦춘다 — 그사이 '깸' 으로 다시 받기가 끝난다
+    asleep = false;
+    const t1 = Date.now();
+    await p.evaluate(() => { const bt = [...document.querySelectorAll('.mailbox .q-row button')][0]; if (bt) bt.click(); });
+    let on = 0, seen = 0;
+    while (Date.now() - t1 < 5500){
+      const st = await p.evaluate(() => [...document.querySelectorAll('.mailbox .q-row button, .mailbox .q-takeall')].map(b => b.disabled));
+      seen++; if (st.some(d => !d)) on++;
+      await wait(200);
+    }
+    assert(countOf(t1, '/quest', ['read']) >= 1, `  그사이 서버가 깨서 다시 받았다 (${countOf(t1, '/quest', ['read'])}번)`);
+    assert(on === 0, `  받는 6초 동안 버튼이 한 번도 안 켜졌다 (${on}/${seen})`);
+    holdMail = 0;
+    const n = await until(async () => (await mailRows(p)) === 2 && !(await text(p)).includes(WAKING), 8000);
     const tx = await text(p);
-    assert(n === 3, `  서버 값 3통으로 바뀌었다 (${n})`);
-    assert(!tx.includes(CACHED) && !tx.includes(OFF) && !tx.includes(WAKING), '  안내 문구가 사라졌다');
+    assert(n, `  서버 값 3통에서 하나 받아 2통 (${await mailRows(p)})`);
+    assert(await coinTag(p) === '800', `  코인 700+100 (${await coinTag(p)})`);
+    assert(!tx.includes(CACHED) && !tx.includes(OFF) && !tx.includes(WAKING) && !tx.includes(AGAIN), '  안내 문구가 사라졌다');
+    assert(countOf(t1, '/quest', ['mail']) === 1, `  받기 요청은 한 번 (${countOf(t1, '/quest', ['mail'])})`);
     await home(p);
   }
 
-  console.log('퀘스트: 자는 동안 지난번 진행도, 날짜가 바뀌었으면 새 기간(0부터)');
+  console.log('퀘스트: 자는 동안 지난번 진행도, 받기를 눌러도 아무것도 안 보낸다(접속 시간이 날아가지 않게), 날짜가 바뀌면 0부터');
   asleep = true;
+  // 앱은 방금(2초 안) 받은 퀘스트 값을 같이 쓴다(`READ_SHARE_MS`) — 홈에 돌아오며 받은 것. 그보다 뒤에 연다
+  // (진짜 서버는 받자마자 2초 안에 잠들지 않는다)
+  await wait(2500);
   {
-    await go(p, '.cost-entry.q', '.screen.quests'); await wait(1000);
+    await go(p, '.cost-entry.q', '.screen.quests'); await wait(1500);
     let tx = await text(p);
     const tm = () => p.evaluate(() => { const r = [...document.querySelectorAll('.q-row')].map(e => e.innerText).find(x => / \/ \d+:\d\d/.test(x)); const m = r && r.match(/(\d+):(\d\d) \//); return m ? (+m[1]) * 60 + (+m[2]) : -1; });
     const t1 = await tm();
     assert(t1 >= 600 && !tx.includes(OFF), `  일일 접속 시간이 지난번 값(10분) 이상 (${t1}초)`);
+    const t2 = Date.now();
+    const clicked = await p.evaluate(() => { const bt = [...document.querySelectorAll('.q-row .q-get')].find(b => !b.disabled); if (bt) bt.click(); return !!bt; });
+    assert(clicked, '  다 찬 퀘스트의 [받기] 가 켜져 있다');
+    const said = await until(() => text(p).then(x => x.includes(AGAIN)), 5000);
+    assert(said, `  "${AGAIN}"`);
+    assert(countOf(t2, '/quest', ['claim', 'time']) === 0, `  받기·접속 시간을 자는 서버에 안 보냈다 (${since(t2).map(e => e.act).join(',')})`);
     await home(p);
     // 폰에 적힌 일일 칸을 어제 것으로 바꿔 둔다 → 오늘 열면 0 부터여야 한다
     await p.evaluate(() => { const a = JSON.parse(localStorage.getItem('duel.view.v1')); a.v.q.d.key = '2000-01-01'; localStorage.setItem('duel.view.v1', JSON.stringify(a)); });
@@ -130,51 +210,89 @@ try {
     await p.waitForSelector('.screen.home', { timeout: 20000 });
     await go(p, '.cost-entry.q', '.screen.quests'); await wait(1000);
     tx = await text(p);
-    const t2 = await tm();
-    assert(t2 >= 0 && t2 < 120, `  어제 진행도(10분)는 안 보이고 새로 셈 (${t2}초 — 이번에 켠 뒤 시간만)`);
+    const t3 = await tm();
+    assert(t3 >= 0 && t3 < 120, `  어제 진행도(10분)는 안 보이고 새로 셈 (${t3}초 — 이번에 켠 뒤 시간만)`);
     await home(p);
   }
 
-  console.log('순위: 자는 동안 지난번 내 등수·목록');
+  console.log('순위: 자는 동안 지난번 등수, 친구 탭은 지난번 친구 목록(나 혼자가 아님) → 깨면 알아서 새 목록');
   {
     await go(p, '.rank-card', '.rb-wrap'); await wait(1500);
     const tx = await text(p);
     assert(!tx.includes(OFF), '  "연결하지 못했어요" 가 안 뜬다');
+    assert((await rbMe(p)).startsWith('7등') && (await rbNicks(p)).includes('랭커1'), `  총격전: 지난번 내 등수 · 목록 (${await rbMe(p)})`);
+    await kindTab(p, '칼전');
+    const ml = await until(() => rbNicks(p).then(a => a.includes('랭커1') && a), 2000);
+    assert(ml, '  칼전(내 기록 없음): 지난번 목록이 바로 보인다');
+    await wait(1500);
+    const me2 = await rbMe(p);
+    assert(me2 !== '기록 없음' && !me2.includes('연결하지'), `  칼전 내 칸은 '기록 없음' 이 아니다 (${me2})`);
+    await kindTab(p, '총격전');
+    // 홈 칼전 칸으로 바로 열면 **첫 화면부터** 지난번 목록 (서버·Firestore 답을 기다리지 않는다)
+    await home(p);
+    await p.evaluate(() => document.querySelectorAll('.rank-card')[1].click());
+    await p.waitForSelector('.rb-wrap', { timeout: 10000 });
+    const first = await rbNicks(p);
+    assert(first.includes('랭커1'), `  칼전 칸으로 열면 첫 화면부터 목록 (${first.length}줄)`);
+    await home(p);
+    await go(p, '.rank-card', '.rb-wrap'); await wait(800);
+    await friendTab(p);
+    const nk = await until(() => rbNicks(p).then(a => a.includes('Friendy') && a), 2000);
+    assert(nk && !nk.includes('Newbie'), `  2초 안에 지난번 친구 Friendy (${nk})`);
+    asleep = false;
+    const nk2 = await until(() => rbNicks(p).then(a => a.includes('Newbie') && a), 12000);
+    assert(nk2, `  깨면 새 친구 Newbie 까지 (${nk2})`);
+    asleep = true;
+    await home(p);
+  }
+
+  console.log('친구 화면: 자는 동안 지난번 목록, 삭제를 눌러도 보내지 않고 바로 알린다');
+  {
+    await p.evaluate(() => document.querySelector('.prof-btn')?.click()); await wait(800);
+    await p.evaluate(() => document.querySelector('.prof-link')?.click());
+    await p.waitForSelector('.screen', { timeout: 5000 }); await wait(1500);
+    const tx = await text(p);
+    assert(tx.includes('Friendy') && tx.includes('Newbie'), `  지난번 친구 둘이 보인다`);
+    assert(tx.includes(CACHED) && !tx.includes(OFF), `  "접속 중 · 지난번에 받은 내용" (${hintOf(tx)})`);
+    const t1 = Date.now();
+    await p.evaluate(() => { const bt = document.querySelector('.fr-acts .fr-btn'); if (bt) bt.click(); });
+    const said = await until(() => text(p).then(x => x.includes(AGAIN)), 5000);
+    assert(said, `  삭제를 누르면 "${AGAIN}"`);
+    assert(countOf(t1, '/friend', ['remove']) === 0, '  삭제 요청을 자는 서버에 안 보냈다');
     await home(p);
   }
   await p.close();
 
   console.log('폰 인터넷이 끊겼으면 "접속 중" 으로 기다리지 않고 바로 "연결하지 못했어요"');
-  asleep = true;
   {
     const q = await open('vc1');
-    await go(q, '.cost-entry.m', '.screen.mailbox'); await wait(9000);
+    await go(q, '.cost-entry.m', '.screen.mailbox'); await wait(2000);
     assert((await text(q)).includes(CACHED), '  (인터넷은 있음) 접속 중 · 지난번 내용');
     await q.evaluate(() => { Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false }); window.dispatchEvent(new Event('offline')); });
     await wait(500);
     const tx = await text(q);
-    assert(tx.includes(OFF) && !tx.includes(WAKING), `  인터넷 끊김 → 바로 "연결하지 못했어요" (${tx.split('\n').find(l => l.includes('서버')) || '없음'})`);
-    assert(await mailRows(q) === 3, '  지난번 우편은 그대로 보인다 (3통)');
+    assert(tx.includes(OFF) && !tx.includes(WAKING), `  인터넷 끊김 → 바로 "연결하지 못했어요" (${hintOf(tx)})`);
+    assert(await mailRows(q) === 2, '  지난번 우편은 그대로 보인다 (2통)');
     asleep = false;
     await q.evaluate(() => { Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true }); window.dispatchEvent(new Event('online')); });
-    let ok = false;
-    for (let i = 0; i < 6 && !ok; i++){ await wait(500); const t2 = await text(q); ok = !t2.includes(OFF) && !t2.includes(WAKING) && !t2.includes(CACHED); }
-    assert(ok, '  다시 연결되면 5초를 안 기다리고 바로 받아 안내가 사라진다');
+    const ok = await until(async () => { const t2 = await text(q); return !t2.includes(OFF) && !t2.includes(WAKING) && !t2.includes(CACHED); }, 3000);
+    assert(ok, '  다시 연결되면 기다리지 않고 바로 받아 안내가 사라진다');
     await q.close();
   }
   asleep = true;
 
-  console.log('다른 계정으로 들어오면 남의 우편함이 안 보이고, 처음이면 "접속 중"');
+  console.log('다른 계정으로 들어오면 남의 우편함이 안 보이고, 처음이면 "접속 중" (비어 있다고 하지 않는다)');
   {
     const q = await open('vc2');
-    await go(q, '.cost-entry.m', '.screen.mailbox'); await wait(9500);
+    await go(q, '.cost-entry.m', '.screen.mailbox'); await wait(3000);
     const tx = await text(q);
     assert(await mailRows(q) === 0, `  vc1 의 우편이 안 보인다 (${await mailRows(q)})`);
-    assert(tx.includes(WAKING) && !tx.includes(OFF) && !tx.includes(CACHED), `  "서버에 접속 중이에요…" (${tx.split('\n').find(l => l.includes('서버')) || '없음'})`);
+    assert(tx.includes(WAKING) && !tx.includes(OFF) && !tx.includes(CACHED), `  "서버에 접속 중이에요…" (${hintOf(tx)})`);
+    assert(!tx.includes(EMPTY), `  모르는데 "${EMPTY}" 라고 하지 않는다`);
     asleep = false;
-    let ok = false;
-    for (let i = 0; i < 16 && !ok; i++){ await wait(1000); ok = !(await text(q)).includes(WAKING); }
+    const ok = await until(() => text(q).then(x => !x.includes(WAKING)), 8000);
     assert(ok, '  서버가 깨면 안내가 사라진다');
+    assert((await text(q)).includes(EMPTY), `  받아 보니 정말 없으면 "${EMPTY}"`);
     await q.close();
   }
   assert(errs.length === 0, `  페이지 오류 없음 ${errs.join(' / ')}`);

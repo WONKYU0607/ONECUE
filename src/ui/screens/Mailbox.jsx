@@ -3,7 +3,7 @@
 // 지금은 퀘스트 보상만 들어오지만, 나중에 쿠폰·이벤트 선물도 같은 자리를 쓴다.
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchQuest, claimMail, setCoin, cachedQuest } from '../../state/questclient.js';
-import useServerRetry from '../useServerRetry.js';
+import useServerRetry, { serverUp } from '../useServerRetry.js';
 import { setInnerBack, releaseInnerBack } from '../../state/back.js';
 // 이 화면 안에는 접을 단계가 없다 — 하단 뒤로가기는 App 이 홈으로 보낸다
 const NO_INNER = () => false;
@@ -27,6 +27,8 @@ export default function Mailbox({ onBack }){
   useEffect(() => () => releaseInnerBack(NO_INNER), []);
 
   const fresh = useRef(false);    // 서버 답을 한 번이라도 받았다 — 그 뒤엔 저장해 둔 걸로 덮지 않는다
+  // 받는 중이다 — 그사이 '서버 깸' 으로 다시 받은 것이 끝나도 버튼을 다시 켜지 않는다(두 번 눌림 방지)
+  const taking = useRef(false);
   const load = useCallback(async () => {
     const r = await fetchQuest();
     if (r && r.ok){
@@ -40,7 +42,7 @@ export default function Mailbox({ onBack }){
       const n = !!(r && r.net);
       setNet(n); setOff(!n);
     }
-    setBusy(false);
+    if (!taking.current) setBusy(false);
   }, []);
   useEffect(() => {
     // [stated] **지난번 우편함을 먼저 보여 준다** (2026-12-03) — 서버가 자고 있어도 화면이 찬다
@@ -57,12 +59,20 @@ export default function Mailbox({ onBack }){
   const take = async id => {
     if (busy) return;
     setBusy(true); setMsg('');
+    taking.current = true;
+    // 받기는 서버만 할 수 있다. **서버가 자는 중이면 보내지 않고 바로 알린다** —
+    // 보내면 8초 동안 아무 말 없이 기다리고, 깬 뒤에 그 요청이 처리될 수도 있다
+    if (net && !(await serverUp())){
+      taking.current = false;
+      setMsg(t('err.waitClaim')); setBusy(false);
+      return;
+    }
     const r = await claimMail(id);
     // [stated] **"N 코인을 받았습니다" 알림은 안 띄운다.** 위쪽 코인 숫자가 바로 오르고
     // 받은 줄은 목록에서 사라지므로 그걸로 충분하다. 실패했을 때만 알린다
     if (r && r.ok) setCoin(r.total, (r.mail || []).length);
-    // 받기는 서버만 할 수 있다 — 서버가 자는 중이면 그렇다고 알린다
     else setMsg(t(r && r.net ? 'err.waitClaim' : 'q.fail'));
+    taking.current = false;
     await load();
   };
 
@@ -90,7 +100,8 @@ export default function Mailbox({ onBack }){
             </button>
           </div>
         ))}
-        {box && !box.length && <p className="res-wait">{t('mail.empty')}</p>}
+        {/* 못 받았고 저장본도 없으면 비었는지 모른다 — '비어 있음' 대신 위의 접속 안내만 */}
+        {box && !box.length && (cached || !(off || net)) && <p className="res-wait">{t('mail.empty')}</p>}
       </div>
 
       {/* [stated] **퀘스트의 [보상 한번에 받기] 와 같은 버튼으로** (2026-10-21 — 예전엔 금속 틀 [전부 받기 (N 코인)]).

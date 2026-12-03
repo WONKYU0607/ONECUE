@@ -6,8 +6,8 @@
 // 클라가 직접 못 센다).
 //
 // **못 받아도 화면은 떠야 한다** — 서버가 자고 있거나 아직 기록이 없을 수 있다.
-import { useState, useEffect, useCallback } from 'react';
-import { loadRank, cachedRank, fmtRank } from '../../state/ranks.js';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { loadRank, cachedRank, shownRank, fmtRank } from '../../state/ranks.js';
 import useServerRetry from '../useServerRetry.js';
 import { getNick } from '../../state/profile.js';
 import { scoreOf } from '../../state/tickets.js';
@@ -22,7 +22,8 @@ export default function RankBoard({ kind: kind0 = 'gun', onBack }){
   // [stated] **축구로 들어와도 총격전 탭이 열렸다** — 여기서 `soccer` 를 안 받았다
   const [kind, setKind] = useState(
     kind0 === 'melee' ? 'melee' : (kind0 === 'soccer' ? 'soccer' : 'gun'));
-  const [data, setData] = useState(() => cachedRank(kind));
+  // 지난번 목록은 내 등수가 없어도 바로 그린다(`shownRank`). 내 칸은 내 등수를 받아 둔 게 없으면 '불러오는 중'
+  const [data, setData] = useState(() => shownRank(kind));
   const [busy, setBusy] = useState(!cachedRank(kind));
 
   // 뒤로가기는 화면을 그냥 나간다 (안에 펼쳐지는 단계가 없다)
@@ -33,7 +34,7 @@ export default function RankBoard({ kind: kind0 = 'gun', onBack }){
   useEffect(() => {
     let live = true;
     const hit = cachedRank(kind);
-    setData(hit); setBusy(!hit);
+    setData(hit || shownRank(kind)); setBusy(!hit);
     // [stated] **목록이 뒤처져 내 점수가 위 칸과 달랐다.** 캐시가 있으면 먼저 보여주되
     // 항상 새로 받아 덮는다 (판을 여러 번 하면 1분 캐시로는 못 따라간다)
     loadRank(kind, true)
@@ -41,12 +42,6 @@ export default function RankBoard({ kind: kind0 = 'gun', onBack }){
       .catch(() => { if (live) setBusy(false); });
     return () => { live = false; };
   }, [kind]);
-
-  // [stated] **서버가 자고 있어 내 등수를 못 받았으면, 깨는 순간 다시 받는다** (2026-12-03). 목록은 Firestore 라 따로 온다
-  const reload = useCallback(() => {
-    loadRank(kind, true).then(v => { if (v && !v.err && !v.stale) setData(v); }).catch(() => {});
-  }, [kind]);
-  const gaveUp = useServerRetry(!!(data && (data.err || data.stale)), reload);
 
   const me = fmtRank(data && data.my);
   // 서버가 준 내 점수가 있으면 그것이 옳다 (기기 값은 못 따라올 수 있다)
@@ -57,15 +52,40 @@ export default function RankBoard({ kind: kind0 = 'gun', onBack }){
   // 친구 순위표: 친구 목록 + 나를 점수순으로 세운다
   const [onlyFriends, setOnlyFriends] = useState(false);
   const [fr, setFr] = useState(null);
+  // [stated] **서버가 자고 있으면 지난번 친구 목록으로** (2026-12-03) — 예전엔 나 혼자만 보였다(친구가 사라진 것처럼)
+  const [frStale, setFrStale] = useState(false);
+  const getFriends = useCallback(async () => {
+    const m = await import('../../state/friends.js');
+    const r = await m.listFriends();
+    if (r && r.ok) return { list: r.friends || [], stale: false };
+    const c = r && r.net ? await m.cachedFriends() : null;
+    return { list: (c && c.friends) || [], stale: !!(r && r.net) };
+  }, []);
+  // 친구 탭을 처음 누를 때 한 번 받는다. **지난번 목록이 있으면 그걸 먼저** 그린다(서버 답을 8초까지 기다리지 않게)
+  const frAsked = useRef(false);
   useEffect(() => {
-    if (!onlyFriends || fr) return;
-    let live = true;
-    import('../../state/friends.js')
-      .then(m => m.listFriends())
-      .then(r => { if (live) setFr((r && r.ok && r.friends) || []); })
-      .catch(() => { if (live) setFr([]); });
-    return () => { live = false; };
-  }, [onlyFriends, fr]);
+    if (!onlyFriends || frAsked.current) return;
+    frAsked.current = true;
+    import('../../state/friends.js').then(m => m.cachedFriends())
+      .then(c => { if (c) setFr(f => f || c.friends); }).catch(() => {});
+    getFriends()
+      .then(v => { setFr(v.list); setFrStale(v.stale); })
+      .catch(() => setFr(f => f || []));
+  }, [onlyFriends, getFriends]);
+
+  // [stated] **서버가 자고 있어 못 받았으면, 깨는 순간 다시 받는다** (2026-12-03) — 내 등수, 친구 탭이면 친구 목록도.
+  // 상위 30명 목록은 Firestore 라 서버가 자도 온다
+  const rankStale = !!(data && (data.err || data.stale));
+  // 지금 무엇이 덜 받아졌는지 — 다시 받는 함수가 바뀌지 않게(바뀌면 기다리는 시계가 처음부터 다시 돈다) 여기 담아 둔다
+  const stale = useRef({ rank: false, fr: false });
+  stale.current = { rank: rankStale, fr: onlyFriends && frStale };
+  const reload = useCallback(async () => {
+    const jobs = [];
+    if (stale.current.rank) jobs.push(loadRank(kind, true).then(v => { if (v && !v.err && !v.stale) setData(v); }));
+    if (stale.current.fr) jobs.push(getFriends().then(v => { if (!v.stale){ setFr(v.list); setFrStale(false); } }));
+    await Promise.all(jobs).catch(() => {});
+  }, [kind, getFriends]);
+  const gaveUp = useServerRetry(rankStale || (onlyFriends && frStale), reload);
 
   const friendRows = () => {
     const mine = { nick: myNick, score: { [kind]: scoreOf(kind) } };

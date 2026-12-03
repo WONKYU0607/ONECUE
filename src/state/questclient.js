@@ -108,7 +108,9 @@ export async function cachedQuest(){
   const c = loadView(await myUid(), 'q');
   if (!c) return null;
   const now = Date.now();
-  const out = { ok: true, cached: true, coin: c.coin | 0, mail: Array.isArray(c.mail) ? c.mail : [] };
+  // 코인은 홈 위쪽 바가 쓰는 값(`duel.coin.v1`)이 더 새것이다 — 판 보상·구매·받기마다 바뀐다.
+  // 이 저장본은 퀘스트를 받아 올 때만 바뀌므로, 그 값이 있으면 그걸 쓴다
+  const out = { ok: true, cached: true, coin: known ? coin : (c.coin | 0), mail: Array.isArray(c.mail) ? c.mail : [] };
   for (const p of PERIODS){
     const per = c[p];
     out[p] = per && per.key === keyOf(p, now) ? per : emptyPeriod(p, now);

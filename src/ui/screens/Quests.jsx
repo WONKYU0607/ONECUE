@@ -2,9 +2,9 @@
 //
 // 진행도·보상은 **서버가 쥔다** — 여기서는 받아 와서 보여주고, [받기] 를 누르면 서버가 판정한다.
 // **못 받아도 화면은 떠야 한다** (서버가 자고 있을 수 있다).
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchQuest, claimQuest, setCoin, withTime, cachedQuest } from '../../state/questclient.js';
-import useServerRetry from '../useServerRetry.js';
+import useServerRetry, { serverUp } from '../useServerRetry.js';
 import { questsOf, PAY, doneOf, allDone, claimable } from '../../state/quests.js';
 import { setInnerBack, releaseInnerBack } from '../../state/back.js';
 // 이 화면 안에는 접을 단계가 없다 — 하단 뒤로가기는 App 이 홈으로 보낸다
@@ -41,6 +41,8 @@ export default function Quests({ onBack, search }){
   // [stated] **서버에 못 닿았다(자는 중)** — 이때는 '연결 못 함' 이 아니라 '접속 중' 이고, 깨면 알아서 다시 받는다 (2026-12-03)
   const [net, setNet] = useState(false);
   const [msg, setMsg] = useState('');
+  // 받는 중이다 — 그사이 '서버 깸' 으로 다시 받은 것이 끝나도 버튼을 다시 켜지 않는다(두 번 눌림 방지)
+  const taking = useRef(false);
 
   const load = useCallback(async () => {
     const r = await fetchQuest();
@@ -53,7 +55,7 @@ export default function Quests({ onBack, search }){
       const n = !!(r && r.net);
       setNet(n); setOff(!n);
     }
-    setBusy(false);
+    if (!taking.current) setBusy(false);
   }, []);
   useEffect(() => {
     // [stated] **지난번 내용을 먼저 보여 준다** (2026-12-03) — 서버가 자고 있어도 화면이 찬다. 서버 답이 오면 덮어쓴다
@@ -83,10 +85,18 @@ export default function Quests({ onBack, search }){
     setBusy(true);
     // [stated] **"N 코인을 받았습니다" 알림은 안 띄운다.** 코인 숫자와 [받음] 표시로 충분하다
     setMsg('');
+    taking.current = true;
+    // 받기는 서버만 할 수 있다. **서버가 자는 중이면 보내지 않고 바로 알린다** (깨면 화면은 알아서 최신으로 바뀐다).
+    // 보내면 받기 전에 접속 시간부터 보내는데(`flush`), 자는 서버에 보내면 그 초가 사라진다
+    if (net && !(await serverUp())){
+      taking.current = false;
+      setMsg(t('err.waitClaim')); setBusy(false);
+      return;
+    }
     const r = await claimQuest(tab, id);
     if (r && r.ok) setCoin(r.total);
-    // 받기는 서버만 할 수 있다 — 서버가 자는 중이면 그렇다고 알린다 (깨면 화면은 알아서 최신으로 바뀐다)
     else if (r && r.net) setMsg(t('err.waitClaim'));
+    taking.current = false;
     await load();
   };
 

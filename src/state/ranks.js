@@ -31,16 +31,20 @@ const inflight = { gun: null, melee: null, soccer: null };
 // [stated] **상위 30명 목록도 적어 둔다** (2026-12-03) — 순위 화면을 열자마자 지난번 목록을 보여 주고,
 // 새로 받으면 덮어쓴다(30줄이라 작다). 내 등수는 예전처럼 `v[종목]`, 목록은 `l[종목]`
 const RKEY = 'duel.rank.v1';
+// 지난번 상위 30명 — **내 등수가 없는 종목도** 들고 있는다(순위 화면이 열자마자 목록을 그리게).
+// **`cache` 에는 안 넣는다** — 홈 순위 칸·프로필은 `cache` 를 보고, 내 기록을 적어 둔 적 없는 종목은
+// 예전처럼 '불러오는 중' 이어야 한다(넣으면 켜자마자 '기록 없음' 이 떴다가 등수로 튄다)
+const savedList = { gun: [], melee: [], soccer: [] };
 function loadSaved(){
   try {
     const v = JSON.parse(localStorage.getItem(RKEY) || 'null');
     if (!v || typeof v !== 'object') return;
     const lists = v.l && typeof v.l === 'object' ? v.l : {};
     for (const k of KINDS){
-      const my = v[k] && typeof v[k].rank === 'number' ? v[k] : null;
-      const list = Array.isArray(lists[k]) ? lists[k] : [];
-      if (my || list.length)
-        cache[k] = { at: 0, my, list, err: false, old: true };   // `at:0` 이라 곧 다시 받는다
+      savedList[k] = Array.isArray(lists[k]) ? lists[k] : [];
+      const my = v[k];
+      if (my && typeof my.rank === 'number')
+        cache[k] = { at: 0, my, list: savedList[k], err: false, old: true };   // `at:0` 이라 곧 다시 받는다
     }
   } catch { /* 무시 */ }
 }
@@ -49,7 +53,7 @@ function saveMine(){
     const out = { l: {} };
     for (const k of KINDS){
       if (cache[k] && cache[k].my) out[k] = cache[k].my;
-      if (cache[k] && Array.isArray(cache[k].list) && cache[k].list.length) out.l[k] = cache[k].list.slice(0, 30);
+      if (savedList[k].length) out.l[k] = savedList[k].slice(0, 30);
     }
     localStorage.setItem(RKEY, JSON.stringify(out));
   } catch { /* 무시 */ }
@@ -112,15 +116,19 @@ export function loadRank(kindRaw, force = false){
       const v = { at: Date.now(), my: bad ? null : my, list, err: bad };
       // **못 받았으면 적어 둔 값을 그대로 둔다** — 서버가 자고 있을 뿐인데
       // 지우면 화면이 '불러오는 중' 으로 되돌아간다
-      if (!bad){ cache[kind] = v; saveMine(); }
+      const gotList = Array.isArray(list) && list.length > 0;
+      if (gotList) savedList[kind] = list;
+      if (!bad){ cache[kind] = v; saveMine(); return v; }
+      // 목록은 서버와 따로(Firestore) 받으므로, 이번에 받았으면 그건 새것으로
+      if (gotList) saveMine();
       // [stated] 못 받아서 적어 둔 값을 줄 때는 **`stale`** 을 붙인다 (2026-12-03) — 순위 화면이 서버가 깨면
       // 다시 받게. `err` 로 하면 홈 순위 칸이 적어 둔 등수 대신 '불러오는 중' 을 그린다
-      if (bad && cache[kind]){
-        // 목록은 서버와 따로(Firestore) 받으므로, 이번에 받았으면 그건 새것으로
-        if (Array.isArray(list) && list.length){ cache[kind] = { ...cache[kind], list }; saveMine(); }
+      if (cache[kind]){
+        if (gotList) cache[kind] = { ...cache[kind], list };
         return { ...cache[kind], stale: true };
       }
-      return v;
+      // 내 등수를 적어 둔 적이 없어도 목록은 지난번 것으로 (`err` 는 그대로 — 내 칸은 '접속 중')
+      return gotList ? v : { ...v, list: savedList[kind] };
     })
     .catch(() => ({ at: Date.now(), ...empty(), err: true }))   // 못 받았다 — 화면이 '기록 없음' 대신 그렇다고 알린다
     .finally(() => { inflight[kind] = null; });
@@ -134,6 +142,11 @@ export const loadAllRanks = (force = false) =>
 
 /** 이미 받아둔 값 (없으면 null) — 화면이 먼저 뜨고 값은 나중에 채워지게 */
 export const cachedRank = kindRaw => cache[norm(kindRaw)] || null;
+/** [stated] 순위 화면이 열자마자 그릴 값 (2026-12-03) — 받아 둔 값, 없으면 **지난번 목록만**(내 등수 없음) */
+export function shownRank(kindRaw){
+  const k = norm(kindRaw);
+  return cache[k] || (savedList[k].length ? { at: 0, my: null, list: savedList[k], err: false, old: true } : null);
+}
 
 /** 판이 끝나면 다음에 볼 때 새로 받는다 */
 

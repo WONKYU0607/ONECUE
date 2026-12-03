@@ -10,9 +10,21 @@ import { loadView, saveView, myUid } from './viewcache.js';
 
 const HTTP = serverUrl.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
 
-async function ask(params, ms = 8000){
-  let token = null;
+// **검사 전용 — 개발 서버에서, 검사가 `duel.e2e.fr` 를 켰을 때만.** 검사는 로그인을 건너뛰므로 증표가 없어
+// 친구 요청이 서버까지 안 갔다. 켜면 주소의 계정을 증표로 쓴다(서버의 가짜 저장소가 그렇게 받는다).
+// 다른 검사들은 지금처럼(증표 없음) 돈다. `import.meta.env.DEV` 라 **빌드에는 아예 안 들어간다**
+function e2eToken(){
+  if (!(import.meta.env && import.meta.env.DEV)) return '';
   try {
+    if (localStorage.getItem('duel.e2e.fr') !== '1') return '';
+    const q = new URLSearchParams(location.search);
+    return q.get('e2e') === '1' ? 'e2e-user' + (q.get('u') || '') : '';
+  } catch { return ''; }
+}
+
+async function ask(params, ms = 8000){
+  let token = e2eToken() || null;
+  if (!token) try {
     const { auth } = await import('../cloud/firebase.js');
     if (!auth.currentUser) return { ok: false, auth: true };
     token = await auth.currentUser.getIdToken();
