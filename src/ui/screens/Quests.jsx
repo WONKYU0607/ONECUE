@@ -3,7 +3,8 @@
 // 진행도·보상은 **서버가 쥔다** — 여기서는 받아 와서 보여주고, [받기] 를 누르면 서버가 판정한다.
 // **못 받아도 화면은 떠야 한다** (서버가 자고 있을 수 있다).
 import { useState, useEffect, useCallback } from 'react';
-import { fetchQuest, claimQuest, setCoin, withTime } from '../../state/questclient.js';
+import { fetchQuest, claimQuest, setCoin, withTime, cachedQuest } from '../../state/questclient.js';
+import useServerRetry from '../useServerRetry.js';
 import { questsOf, PAY, doneOf, allDone, claimable } from '../../state/quests.js';
 import { setInnerBack, releaseInnerBack } from '../../state/back.js';
 // 이 화면 안에는 접을 단계가 없다 — 하단 뒤로가기는 App 이 홈으로 보낸다
@@ -37,13 +38,31 @@ export default function Quests({ onBack, search }){
   // **내가 건 것일 때만** 푼다 — 그냥 null 로 지우면 먼저 그려진 홈의 것까지 지워진다 (`back.js`)
   useEffect(() => () => releaseInnerBack(NO_INNER), []);
 
+  // [stated] **서버에 못 닿았다(자는 중)** — 이때는 '연결 못 함' 이 아니라 '접속 중' 이고, 깨면 알아서 다시 받는다 (2026-12-03)
+  const [net, setNet] = useState(false);
+  const [msg, setMsg] = useState('');
+
   const load = useCallback(async () => {
     const r = await fetchQuest();
-    if (r && r.ok){ setData(r); setCoin(r.coin, (r.mail || []).length); setOff(false); }
-    else { setData(d => d || { d: { v: {}, got: [] }, w: { v: {}, got: [] }, m: { v: {}, got: [] }, coin: 0 }); setOff(true); }
+    if (r && r.ok){
+      setData(r); setCoin(r.coin, (r.mail || []).length); setOff(false); setNet(false);
+      setMsg(m => (m === t('err.waitClaim') ? '' : m));   // 서버에 닿았으니 이제 틀린 말
+    }
+    else {
+      setData(d => d || { d: { v: {}, got: [] }, w: { v: {}, got: [] }, m: { v: {}, got: [] }, coin: 0 });
+      const n = !!(r && r.net);
+      setNet(n); setOff(!n);
+    }
     setBusy(false);
   }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    // [stated] **지난번 내용을 먼저 보여 준다** (2026-12-03) — 서버가 자고 있어도 화면이 찬다. 서버 답이 오면 덮어쓴다
+    let live = true;
+    cachedQuest().then(c => { if (live && c) setData(d => (d && d.ok && !d.cached ? d : c)); }).catch(() => {});
+    load();
+    return () => { live = false; };
+  }, [load]);
+  const gaveUp = useServerRetry(net, load);
   useEffect(() => {
     const id = setInterval(() => tickNow(v => v + 1), 1000);
     return () => clearInterval(id);
@@ -63,8 +82,11 @@ export default function Quests({ onBack, search }){
     if (busy) return;
     setBusy(true);
     // [stated] **"N 코인을 받았습니다" 알림은 안 띄운다.** 코인 숫자와 [받음] 표시로 충분하다
+    setMsg('');
     const r = await claimQuest(tab, id);
     if (r && r.ok) setCoin(r.total);
+    // 받기는 서버만 할 수 있다 — 서버가 자는 중이면 그렇다고 알린다 (깨면 화면은 알아서 최신으로 바뀐다)
+    else if (r && r.net) setMsg(t('err.waitClaim'));
     await load();
   };
 
@@ -75,7 +97,7 @@ export default function Quests({ onBack, search }){
       <header className="bar-top">
         <button className="icon-btn" onClick={onBack} aria-label={t('common.back')}>‹</button>
         <span className="title ic"><i className="head-ic q" />{t('q.title')}</span>
-        <span className="coin-tag">{off && !(data && data.ok) ? '-' : (data ? data.coin : 0).toLocaleString()}</span>
+        <span className="coin-tag">{(off || net) && !(data && data.ok) ? '-' : (data ? data.coin : 0).toLocaleString()}</span>
       </header>
 
       {/* [stated] **찾는 중에도 퀘스트를 볼 수 있다** — 계속 찾고 있다는 걸 한 줄로 보여준다 */}
@@ -98,7 +120,9 @@ export default function Quests({ onBack, search }){
       </div>
 
       <div className="q-list">
-        {off && <p className="hint q-off">{t('err.offline')}</p>}
+        {(off || (net && gaveUp)) && <p className="hint q-off">{t('err.offline')}</p>}
+        {net && !gaveUp && <p className="hint q-off">{t(data && data.cached ? 'err.waitCache' : 'err.waking')}</p>}
+        {msg && <p className="hint q-off">{msg}</p>}
         {list.map(q => {
           const v = valOf(q);
           const done = doneOf(q, { [q.id]: v });

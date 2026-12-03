@@ -90,7 +90,8 @@ console.log('화면 배선');
   // [stated] 다만 '친구 없음' 처럼 보이면 안 된다 (2026-11-01) — 못 붙었다고 알린다 (`e2e-offline` 이 실제 화면으로 본다)
   assert(/setData\(d => \(r && r\.ok \? r : \(d \|\| \{ friends: \[\], reqIn: \[\], reqOut: \[\] \}\)\)\)/.test(ui),
     '  실패해도 화면은 그린다 (받아 둔 목록이 있으면 그대로)');
-  assert(/t\(off \? 'err\.offline' : 'fr\.empty'\)/.test(ui), "  못 붙었으면 '친구 없음' 대신 그렇다고 알린다");
+  // [stated] 서버가 깨는 중이면 '접속 중', 끝내 못 붙으면 '연결하지 못했어요' (2026-12-03, `e2e-viewcache`)
+  assert(/t\(\(off \|\| \(net && gaveUp\)\) \? 'err\.offline' : \(net \? 'err\.waking' : 'fr\.empty'\)\)/.test(ui), "  못 붙었으면 '친구 없음' 대신 그렇다고 알린다");
   assert(/net: true/.test(cli), '  서버에 못 닿은 것을 이유로 알려준다');
 }
 

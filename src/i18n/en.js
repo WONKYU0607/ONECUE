@@ -261,6 +261,10 @@ export default {
   'pvp.enter': 'Join',
   'err.noServer': 'Cannot reach the server',
   'err.offline': "Couldn't reach the server. Please try again shortly",
+  // [stated] server waking up (2026-12-03)
+  'err.waking': 'Connecting to the server…',
+  'err.waitCache': 'Connecting to the server · showing what you saw last time',
+  'err.waitClaim': 'Connecting to the server. Please tap again in a moment',
   'err.ticketBusy': 'Your ticket is being used on another device. Please try again shortly.',
   'err.noTicket': 'No tickets left',
   'err.noSocTicket': 'No soccer tickets left',

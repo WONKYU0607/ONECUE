@@ -61,7 +61,9 @@ const where = p => p.evaluate(() => {
   if (t.includes('다시 하기') || t.includes('방으로')) return 'result';
   return [...s.classList].join('.');
 });
-const OFF = /서버에 연결하지 못했어요/;
+// [stated] 2026-12-03 부터 서버가 깨기를 2분 30초 기다리는 동안은 "서버에 접속 중이에요" — 둘 다 '비어 있음' 이 아니다
+// (기다림이 끝나거나 폰 인터넷이 끊겼으면 "연결하지 못했어요" — `e2e-viewcache` 가 본다)
+const OFF = /서버에 연결하지 못했어요|서버에 접속 중이에요/;
 const A = await dev();
 try {
   await wait(1500);

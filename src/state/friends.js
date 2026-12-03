@@ -6,6 +6,7 @@
 //
 // **firebase 는 필요할 때만 받는다** — 정적으로 들여오면 첫 화면 묶음이 통째로 무거워진다.
 import { serverUrl } from '../net/connection.js';
+import { loadView, saveView, myUid } from './viewcache.js';
 
 const HTTP = serverUrl.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
 
@@ -32,7 +33,20 @@ async function ask(params, ms = 8000){
 }
 
 /** 목록 — `{friends, reqIn, reqOut}`. 각 사람에 `on`(접속 중)이 붙는다 */
-export const listFriends = () => ask({ act: 'list' });
+export async function listFriends(){
+  const r = await ask({ act: 'list' });
+  // [stated] 다음에 친구 화면을 열 때 먼저 보여 줄 값 (2026-12-03). **접속 중 표시는 안 적는다** — 그때그때 다르다
+  if (r && r.ok){
+    const strip = a => (Array.isArray(a) ? a.map(p => ({ ...p, on: false })) : []);
+    myUid().then(u => saveView(u, 'fr', { friends: strip(r.friends), reqIn: strip(r.reqIn), reqOut: strip(r.reqOut) })).catch(() => {});
+  }
+  return r;
+}
+/** [stated] 지난번에 받은 친구 목록 (없으면 null) — 서버가 자고 있어도 화면이 차게 (2026-12-03) */
+export async function cachedFriends(){
+  const c = loadView(await myUid(), 'fr');
+  return c ? { ok: true, cached: true, friends: c.friends || [], reqIn: c.reqIn || [], reqOut: c.reqOut || [] } : null;
+}
 
 /** 이름으로 신청.
  *  `why`: `none` 없는 이름 · `self` 나 자신 · `already` 이미 친구 */

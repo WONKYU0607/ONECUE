@@ -5,7 +5,8 @@
 //
 // `friends.js` 와 같은 방식 — 증표(token)를 실어 보내고, 서버가 본인을 확인한다.
 import { serverUrl } from '../net/connection.js';
-import { PERIODS, questsOf, claimable, keyOf, AI_STAGE_MAX } from './quests.js';
+import { PERIODS, questsOf, claimable, keyOf, emptyPeriod, AI_STAGE_MAX } from './quests.js';
+import { loadView, saveView, myUid } from './viewcache.js';
 import { isCleared, modeKey } from './progress.js';
 import { setOwned } from './tryskin.js';
 
@@ -90,6 +91,8 @@ async function readQuestNow(){
   const r = await ask({ act: 'read' });
   if (r && r.ok){
     qdata = { d: r.d, w: r.w, m: r.m };
+    // 퀘스트·우편함 화면이 다음에 열릴 때 먼저 보여 줄 값 (`cachedQuest`)
+    myUid().then(u => saveView(u, 'q', { d: r.d, w: r.w, m: r.m, mail: r.mail || [], coin: r.coin | 0 })).catch(() => {});
     if (Array.isArray(r.aiPaid)) setAiPaid(r.aiPaid);
     // 받기 전에 보낸 초는 이번 값에 들어 있다 — 그만큼은 더 얹지 않는다
     sentSec = Math.max(0, sentSec - s0);
@@ -97,6 +100,22 @@ async function readQuestNow(){
   checkDot();
   return r;
 }
+/** [stated] **지난번에 서버에게 받은 퀘스트·우편함** (2026-12-03) — 화면을 열자마자 이걸 먼저 보여 준다.
+ *  서버가 자고 있어도 보이게. 없으면(이 폰에서 처음) null.
+ *  **기간이 바뀌었으면(날짜·주·달이 넘어감) 그 기간은 새 기간(0부터)으로** — 어제 진행도를 오늘 것처럼 안 보이게.
+ *  같은 규칙(`keyOf`)을 서버도 쓴다 */
+export async function cachedQuest(){
+  const c = loadView(await myUid(), 'q');
+  if (!c) return null;
+  const now = Date.now();
+  const out = { ok: true, cached: true, coin: c.coin | 0, mail: Array.isArray(c.mail) ? c.mail : [] };
+  for (const p of PERIODS){
+    const per = c[p];
+    out[p] = per && per.key === keyOf(p, now) ? per : emptyPeriod(p, now);
+  }
+  return out;
+}
+
 /** 보상 받기. `id` 가 퀘스트 번호면 그 하나, `'all'` 이면 전부완료 보너스, 없으면 그 기간 전부.
  *  **받기 전에 쌓인 접속 시간을 먼저 보낸다** — 화면은 안 보낸 초까지 더해 [받기] 를 켜는데
  *  서버가 그 초를 아직 모르면 "못 받는다" 고 한다 */

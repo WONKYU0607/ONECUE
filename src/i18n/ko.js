@@ -261,6 +261,10 @@ export default {
   'pvp.enter': '입장',
   'err.noServer': '서버에 연결할 수 없습니다',
   'err.offline': '서버에 연결하지 못했어요. 잠시 후 다시 열어 주세요',
+  // [stated] 서버가 깨는 중 (2026-12-03) — '연결 못 함' 대신. 지난번 내용을 보여 주는 중이면 그렇다고
+  'err.waking': '서버에 접속 중이에요…',
+  'err.waitCache': '서버에 접속 중이에요 · 지난번에 받은 내용이에요',
+  'err.waitClaim': '서버에 접속 중이에요. 잠시 후 다시 눌러 주세요',
   'err.ticketBusy': '다른 기기에서 이 계정의 티켓으로 대전 중이에요. 잠시 뒤 다시 해 주세요',
   'err.noTicket': '티켓이 없어요',
   'err.noSocTicket': '축구 티켓이 없어요',

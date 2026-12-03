@@ -28,22 +28,29 @@ const inflight = { gun: null, melee: null, soccer: null };
 // 영영 안 나온다. 서버가 마지막으로 알려준 **내 등수만** 기기에 적어 두고 켜자마자 보여준다.
 // 상위 30명 목록은 안 적는다 (크고, 화면을 열 때 어차피 다시 받는다).
 // 적어 둔 값은 서버 답이 오면 덮어쓴다 — 값 한 개만 들고 있는다
+// [stated] **상위 30명 목록도 적어 둔다** (2026-12-03) — 순위 화면을 열자마자 지난번 목록을 보여 주고,
+// 새로 받으면 덮어쓴다(30줄이라 작다). 내 등수는 예전처럼 `v[종목]`, 목록은 `l[종목]`
 const RKEY = 'duel.rank.v1';
 function loadSaved(){
   try {
     const v = JSON.parse(localStorage.getItem(RKEY) || 'null');
     if (!v || typeof v !== 'object') return;
+    const lists = v.l && typeof v.l === 'object' ? v.l : {};
     for (const k of KINDS){
-      const my = v[k];
-      if (my && typeof my.rank === 'number')
-        cache[k] = { at: 0, my, list: [], err: false, old: true };   // `at:0` 이라 곧 다시 받는다
+      const my = v[k] && typeof v[k].rank === 'number' ? v[k] : null;
+      const list = Array.isArray(lists[k]) ? lists[k] : [];
+      if (my || list.length)
+        cache[k] = { at: 0, my, list, err: false, old: true };   // `at:0` 이라 곧 다시 받는다
     }
   } catch { /* 무시 */ }
 }
 function saveMine(){
   try {
-    const out = {};
-    for (const k of KINDS) if (cache[k] && cache[k].my) out[k] = cache[k].my;
+    const out = { l: {} };
+    for (const k of KINDS){
+      if (cache[k] && cache[k].my) out[k] = cache[k].my;
+      if (cache[k] && Array.isArray(cache[k].list) && cache[k].list.length) out.l[k] = cache[k].list.slice(0, 30);
+    }
     localStorage.setItem(RKEY, JSON.stringify(out));
   } catch { /* 무시 */ }
 }
@@ -106,7 +113,14 @@ export function loadRank(kindRaw, force = false){
       // **못 받았으면 적어 둔 값을 그대로 둔다** — 서버가 자고 있을 뿐인데
       // 지우면 화면이 '불러오는 중' 으로 되돌아간다
       if (!bad){ cache[kind] = v; saveMine(); }
-      return bad && cache[kind] ? cache[kind] : v;
+      // [stated] 못 받아서 적어 둔 값을 줄 때는 **`stale`** 을 붙인다 (2026-12-03) — 순위 화면이 서버가 깨면
+      // 다시 받게. `err` 로 하면 홈 순위 칸이 적어 둔 등수 대신 '불러오는 중' 을 그린다
+      if (bad && cache[kind]){
+        // 목록은 서버와 따로(Firestore) 받으므로, 이번에 받았으면 그건 새것으로
+        if (Array.isArray(list) && list.length){ cache[kind] = { ...cache[kind], list }; saveMine(); }
+        return { ...cache[kind], stale: true };
+      }
+      return v;
     })
     .catch(() => ({ at: Date.now(), ...empty(), err: true }))   // 못 받았다 — 화면이 '기록 없음' 대신 그렇다고 알린다
     .finally(() => { inflight[kind] = null; });

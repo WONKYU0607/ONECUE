@@ -6,7 +6,8 @@
 // **못 받아도 화면은 떠야 한다** — 서버가 자고 있을 수 있다.
 // 실패를 조용히 삼키면 "눌렀는데 아무 일도 안 일어난다"가 되어 사용자가 앱을 의심한다.
 import { useState, useEffect, useCallback } from 'react';
-import { listFriends, addFriend, acceptFriend, rejectFriend, removeFriend } from '../../state/friends.js';
+import { listFriends, addFriend, acceptFriend, rejectFriend, removeFriend, cachedFriends } from '../../state/friends.js';
+import useServerRetry from '../useServerRetry.js';
 import { setInnerBack, releaseInnerBack } from '../../state/back.js';
 // 이 화면 안에는 접을 단계가 없다 — 하단 뒤로가기는 App 이 홈으로 보낸다
 const NO_INNER = () => false;
@@ -25,19 +26,31 @@ export default function Friends({ onBack }){
   // **내가 건 것일 때만** 푼다 — 그냥 null 로 지우면 먼저 그려진 홈의 것까지 지워진다 (`back.js`)
   useEffect(() => () => releaseInnerBack(NO_INNER), []);
 
+  // [stated] **서버에 못 닿았다(자는 중)** — '연결 못 함' 이 아니라 '접속 중', 깨면 알아서 다시 받는다 (2026-12-03)
+  const [net, setNet] = useState(false);
   const load = useCallback(async () => {
     const r = await listFriends();
     setData(d => (r && r.ok ? r : (d || { friends: [], reqIn: [], reqOut: [] })));
-    setOff(!(r && r.ok));
+    const n = !!(r && !r.ok && r.net);
+    setNet(n); setOff(!(r && r.ok) && !n);
+    if (r && r.ok) setMsg(m => (m === t('err.waitClaim') ? '' : m));   // 서버에 닿았으니 이제 틀린 말
     setBusy(false);
   }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    // [stated] **지난번 친구 목록을 먼저 보여 준다** (2026-12-03). 서버 답이 오면 덮어쓴다
+    let live = true;
+    cachedFriends().then(c => { if (live && c) setData(d => (d && d.ok && !d.cached ? d : c)); }).catch(() => {});
+    load();
+    return () => { live = false; };
+  }, [load]);
+  const gaveUp = useServerRetry(net, load);
 
   const act = async (fn, arg) => {
     if (busy) return;
     setBusy(true); setMsg('');
     const r = await fn(arg);
-    if (!r || !r.ok) setMsg(t(WHY[r && r.why] || 'fr.fail'));
+    // 신청·수락은 서버만 할 수 있다 — 서버가 자는 중이면 그렇다고 알린다
+    if (!r || !r.ok) setMsg(t(r && r.net ? 'err.waitClaim' : (WHY[r && r.why] || 'fr.fail')));
     else if (fn === addFriend) setMsg(t('fr.sent'));
     await load();
   };
@@ -77,6 +90,7 @@ export default function Friends({ onBack }){
           </button>
         </div>
         {msg && <p className="hint">{msg}</p>}
+        {net && !gaveUp && data && data.cached && <p className="hint">{t('err.waitCache')}</p>}
 
         {d.reqIn.length > 0 && (
           <>
@@ -91,7 +105,8 @@ export default function Friends({ onBack }){
         )}
 
         <p className="hint fr-head">{t('fr.list')}</p>
-        {d.friends.length === 0 && <p className="hint">{busy ? '' : t(off ? 'err.offline' : 'fr.empty')}</p>}
+        {d.friends.length === 0 && <p className="hint">{busy ? ''
+          : t((off || (net && gaveUp)) ? 'err.offline' : (net ? 'err.waking' : 'fr.empty'))}</p>}
         {d.friends.map(p => row(p, (
           <span className="fr-acts">{btn(t('fr.remove'), removeFriend, p.uid)}</span>
         )))}

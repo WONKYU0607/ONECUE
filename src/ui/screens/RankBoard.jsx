@@ -6,8 +6,9 @@
 // 클라가 직접 못 센다).
 //
 // **못 받아도 화면은 떠야 한다** — 서버가 자고 있거나 아직 기록이 없을 수 있다.
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { loadRank, cachedRank, fmtRank } from '../../state/ranks.js';
+import useServerRetry from '../useServerRetry.js';
 import { getNick } from '../../state/profile.js';
 import { scoreOf } from '../../state/tickets.js';
 import { tierOf, tierName } from '../../state/rank.js';
@@ -40,6 +41,12 @@ export default function RankBoard({ kind: kind0 = 'gun', onBack }){
       .catch(() => { if (live) setBusy(false); });
     return () => { live = false; };
   }, [kind]);
+
+  // [stated] **서버가 자고 있어 내 등수를 못 받았으면, 깨는 순간 다시 받는다** (2026-12-03). 목록은 Firestore 라 따로 온다
+  const reload = useCallback(() => {
+    loadRank(kind, true).then(v => { if (v && !v.err && !v.stale) setData(v); }).catch(() => {});
+  }, [kind]);
+  const gaveUp = useServerRetry(!!(data && (data.err || data.stale)), reload);
 
   const me = fmtRank(data && data.my);
   // 서버가 준 내 점수가 있으면 그것이 옳다 (기기 값은 못 따라올 수 있다)
@@ -122,7 +129,7 @@ export default function RankBoard({ kind: kind0 = 'gun', onBack }){
           <span className="rb-tier">{tierName(tierOf(myScore))}</span>
           <span className="rb-rank">
             {busy ? t('rank.loading') : (me ? t('rank.mine', { r: me.rank, n: me.total })
-              : t(data && data.err ? 'err.offline' : 'rank.none'))}
+              : t(data && data.err ? (gaveUp ? 'err.offline' : 'err.waking') : 'rank.none'))}
           </span>
           {/* [stated] **위 칸과 목록의 점수가 달랐다** — 위 칸은 기기에 쌓인 값,
               목록은 서버가 만든 값이라 따로 자랐다. **서버 값이 있으면 그것을 쓴다** */}
@@ -132,7 +139,7 @@ export default function RankBoard({ kind: kind0 = 'gun', onBack }){
         <div className="rb-list">
           {list.length === 0 && (
             <p className="hint">{(onlyFriends ? fr === null : busy) ? t('rank.loading')
-              : t(!onlyFriends && data && data.err ? 'err.offline' : 'rank.none')}</p>
+              : t(!onlyFriends && data && data.err ? (gaveUp ? 'err.offline' : 'err.waking') : 'rank.none')}</p>
           )}
           {list.map(row => (
             <div key={row.rank + '-' + (row.nick || '')}
