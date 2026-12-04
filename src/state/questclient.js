@@ -291,6 +291,37 @@ let acc = 0, pending = 0, timer = null, last = 0, hereAt = 0;
 let retryAt = 0;
 const RETRY_GAP_MS = 30000;
 
+// [stated] **아직 못 보낸 접속 시간을 폰에도 적어 둔다** (2026-12-04) — 최대 4분 몫을 들고 있다가 보내는데,
+// 그 전에 앱이 꺼지면(강제 종료·튕김·화면을 내릴 때 보내기가 실패한 뒤 종료) 그 초가 사라졌다.
+// 10초마다·보낼 때·되돌릴 때 적고, 다음에 켜면 **같은 계정·같은 날**이면 이어서 보낸다(날이 바뀌면 그 날 몫이 아니라 버림).
+// 서버는 실제로 흐른 시간까지만 인정하므로(한 번에 5분+20초) 이미 보낸 걸 다시 보내도 두 번 쌓이지 않는다
+const PKEY = 'duel.playpend.v1';
+const PEND_SAVE_MS = 10000, PEND_MAX = 300;
+let pendSaved = -1, pendSavedAt = 0;
+function savePend(){
+  const sec = pending, day = keyOf('d', Date.now());
+  if (sec === pendSaved) return;
+  pendSaved = sec; pendSavedAt = Date.now();
+  myUid().then(uid => {
+    try {
+      if (uid && sec > 0) localStorage.setItem(PKEY, JSON.stringify({ uid, day, sec }));
+      else localStorage.removeItem(PKEY);
+    } catch { /* 저장이 막혀도 센다 */ }
+  }).catch(() => {});
+}
+async function loadPend(){
+  try {
+    const v = JSON.parse(localStorage.getItem(PKEY) || 'null');
+    if (!v) return;
+    const uid = await myUid();
+    if (uid && v.uid === uid && v.day === keyOf('d', Date.now()) && v.sec > 0){
+      pending += Math.min(PEND_MAX, v.sec | 0);
+      checkDot();
+    }
+  } catch { /* 무시 */ }
+  pendSaved = -1; savePend();          // 합친 값으로 다시 적는다(못 쓰는 값이면 지운다)
+}
+
 const visible = () =>
   (typeof document === 'undefined') || document.visibilityState !== 'hidden';
 
@@ -303,6 +334,7 @@ function tick(){
   if (!visible() || dt <= 0) return;
   const add = Math.min(2, dt);
   acc += add; pending += add;
+  if (now - pendSavedAt >= PEND_SAVE_MS) savePend();
   if (pending >= SEND_EVERY && now >= retryAt){ flush(); hereAt = now; }
   else if (now - hereAt >= HERE_EVERY * 1000){ hereAt = now; ask({ act: 'here' }).catch(() => {}); }
   checkDot();
@@ -312,13 +344,14 @@ function tick(){
 export function flush(){
   const sec = pending; pending = 0;
   if (sec <= 0) return Promise.resolve();
+  savePend();                        // 보내는 중 — 폰에 적은 몫은 지운다(실패하면 아래에서 다시 적는다)
   sentSec += sec;                    // 다시 받아 올 때까지 화면·빨간 점은 이만큼 얹어 본다
   // [stated] **서버에 못 닿았으면 그 초를 버리지 않고 다시 들고 있는다** (2026-12-04).
   // 예전엔 보내기 전에 0 으로 비워서, 서버가 자거나 망이 끊긴 순간 보낸 몫이 그대로 사라졌다.
   // 서버가 **답을 했으면**(인정 0초여도) 다시 안 보낸다 — 하루 한도가 찬 것 같은 정상 거절을 30초마다 되풀이하지 않게.
   // 답이 끊긴 채 서버가 이미 적었을 수도 있지만, 서버는 **실제로 흐른 시간**까지만 인정하므로 두 번 쌓이지 않는다
   return ask({ act: 'time', sec: String(sec) }).then(r => {
-    if (r && r.net){ pending += sec; sentSec = Math.max(0, sentSec - sec); retryAt = Date.now() + RETRY_GAP_MS; }
+    if (r && r.net){ pending += sec; sentSec = Math.max(0, sentSec - sec); retryAt = Date.now() + RETRY_GAP_MS; savePend(); }
   }).catch(() => {});
 }
 
@@ -327,6 +360,7 @@ export function startPlayClock(){
   if (timer) return;
   last = Date.now(); hereAt = last;
   timer = setInterval(tick, 1000);
+  loadPend();
   if (typeof document !== 'undefined'){
     document.addEventListener('visibilitychange', () => {
       last = Date.now();                 // 돌아온 순간부터 다시 센다

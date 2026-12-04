@@ -83,11 +83,10 @@ export default function Mailbox({ onBack }){
     // 받은 줄은 목록에서 사라지므로 그걸로 충분하다. 실패했을 때만 알린다
     if (r.ok){ setCoin(r.total, (r.mail || []).length); setMsg(''); }
     else if (r.gaveUp) setMsg(t('err.waitClaim'));
-    else if (!r.unknown) setMsg(t('q.fail'));
     const now = await load();
-    // 앞서 보낸 게 **답만 끊긴 채 받아졌을 수 있다** — 그럴 땐 짐작하지 않고 **다시 받아 온 우편함으로** 판단한다:
-    // 그 우편이 빠졌으면 받아진 것(알림 없음), 남아 있으면 실패
-    if (!r.ok && !r.gaveUp && r.unknown){
+    // 실패면 짐작하지 않고 **다시 받아 온 우편함으로** 판단한다: 그 우편이 빠졌으면 이미 받아진 것
+    // (답만 끊겼거나, 지난번 내용을 보고 눌렀는데 다른 기기에서 받았음 — 알림 없음), 남아 있으면 실패
+    if (!r.ok && !r.gaveUp){
       const box2 = now && now.ok ? (now.mail || []) : null;
       const still = !box2 || (id ? box2.some(m => m.id === id) : box2.length > 0);
       setMsg(still ? t('q.fail') : '');

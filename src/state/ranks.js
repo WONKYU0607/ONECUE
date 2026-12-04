@@ -118,6 +118,8 @@ export function loadRank(kindRaw, force = false){
       // 지우면 화면이 '불러오는 중' 으로 되돌아간다
       const gotList = Array.isArray(list) && list.length > 0;
       if (gotList) savedList[kind] = list;
+      // [stated] 내 등수는 받았는데 **목록만 못 받았으면 지난번 목록** (2026-12-04 — 예전엔 빈 목록이 보였다)
+      if (!bad && !gotList && savedList[kind].length) v.list = savedList[kind];
       if (!bad){ cache[kind] = v; saveMine(); return v; }
       // 목록은 서버와 따로(Firestore) 받으므로, 이번에 받았으면 그건 새것으로
       if (gotList) saveMine();

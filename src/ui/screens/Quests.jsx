@@ -63,6 +63,7 @@ export default function Quests({ onBack, search }){
       setNet(n); setOff(!n);
     }
     if (!taking.current) setBusy(false);
+    return r;
   }, []);
   useEffect(() => {
     // [stated] **지난번 내용을 먼저 보여 준다** (2026-12-03) — 서버가 자고 있어도 화면이 찬다. 서버 답이 오면 덮어쓴다
@@ -101,8 +102,16 @@ export default function Quests({ onBack, search }){
     taking.current = false; setPend(null);
     if (r.ok){ setCoin(r.total); setMsg(''); }
     else if (r.gaveUp) setMsg(t('err.waitClaim'));
-    else setMsg('');      // 서버가 '없음' 이라고 했다 — 다시 받아 온 화면([받음])이 답이다
-    await load();
+    const now = await load();
+    // [stated] **서버가 안 된다고 하면 알린다** (2026-12-04 — 예전엔 아무 말도 없었다). 다만 짐작하지 않고
+    // **다시 받아 온 퀘스트로** 판단한다: 이미 [받음] 이면(답만 끊겼거나 다른 기기에서 받음) 알리지 않고,
+    // 아직 받을 수 있으면 "받지 못했습니다"
+    if (!r.ok && !r.gaveUp){
+      const per2 = now && now.ok ? now[tab] : null;
+      const got2 = (per2 && per2.got) || [];
+      const done = !!per2 && (id === '' ? !claimable(tab, per2) : got2.includes(id));
+      setMsg(done ? '' : t('q.fail'));
+    }
   };
 
   const valOf = q => (per.v && per.v[q.id]) | 0;

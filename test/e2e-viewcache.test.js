@@ -24,6 +24,7 @@ const GS = 9781, PX = 9782, VP = 5981;
 
 // ── 끌 수 있는 중계기 ──
 let asleep = false, holdMail = 0, rankBroken = false, lateMailOnce = false, dropMailOnce = false, errMailNext = false;
+let errClaimNext = false, rankNoList = false;
 let frList = [{ uid: 'f1', nick: 'Friendy', score: { gun: 1500, melee: 1100 }, on: true }];
 // 순위: vc1 은 총격전만 기록이 있다(7등). 칼전·축구는 '기록 없음' + 상위 30명
 const RLIST = Array.from({ length: 30 }, (_, i) => ({ rank: i + 1, nick: '랭커' + (i + 1), score: 3000 - i * 10 }));
@@ -33,6 +34,19 @@ const px = http.createServer((req, res) => {
   const act = u.searchParams.get('act') || '';
   log.push({ at: Date.now(), path: u.pathname, act, sec: +(u.searchParams.get('sec') || 0) });
   if (asleep){ req.socket.destroy(); return; }
+  // 퀘스트 받기에 서버가 '오류' 로 답한다
+  if (errClaimNext && u.pathname === '/quest' && act === 'claim'){
+    errClaimNext = false;
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+    res.end(JSON.stringify({ ok: false, why: 'err' })); return;
+  }
+  // 내 등수는 주는데 상위 목록은 비어 온다
+  if (u.pathname === '/rank' && rankNoList){
+    const me = u.searchParams.get('uid') === 'e2e-uservc1' && u.searchParams.get('kind') === 'gun';
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+    res.end(JSON.stringify(me ? { ok: true, kind: 'gun', rank: 7, total: 500, score: 1500, list: [] } : { ok: false, list: [] }));
+    return;
+  }
   if (u.pathname === '/rank' && rankBroken){              // 서버는 깨어 있는데 순위만 고장 (JSON 이 아닌 500)
     res.writeHead(500, { 'Access-Control-Allow-Origin': '*' }); res.end('oops'); return;
   }
@@ -275,10 +289,32 @@ try {
     assert(await pendOn(p), '  일일 탭으로 오면 다시 보인다');
     await wait(4000);
     assert(countOf(t2, '/quest', ['claim', 'time']) === 0, `  5초 동안 받기·접속 시간을 자는 서버에 안 보냈다 (${since(t2).map(e => e.act).join(',')})`);
+    // 깼는데 서버가 받기에 '오류' 로 답한다 → 다시 받아 온 퀘스트가 아직 받을 수 있으니 "받지 못했습니다" (예전엔 아무 말 없음)
+    errClaimNext = true;
     asleep = false;
-    const got = await until(async () => (await text(p)).includes('받음') && !(await pendOn(p)), 15000);
-    assert(got, '  서버가 깨면 알아서 받아 [받음]');
+    const failed = await until(async () => (await text(p)).includes(FAIL) && !(await pendOn(p)), 15000);
+    assert(failed, `  서버가 거절하면 "받지 못했습니다"`);
     assert(countOf(t2, '/quest', ['claim']) === 1, `  받기 요청은 한 번 (${countOf(t2, '/quest', ['claim'])})`);
+    // 다시 누르면 받아진다
+    await p.evaluate(() => document.querySelector('.q-takeall').click());
+    const got = await until(async () => (await text(p)).includes('받음') && !(await pendOn(p)) && !(await text(p)).includes(FAIL), 15000);
+    assert(got, '  다시 누르면 받아 [받음] · 실패 안내는 사라진다');
+    // 지난번 내용을 보고 눌렀는데 **이미 받은 것**(다른 기기에서 받음) → 서버는 '없음' → 다시 받아 보니 [받음] → 알리지 않는다
+    asleep = true;
+    await home(p); await wait(2500);
+    await p.evaluate(() => { const a = JSON.parse(localStorage.getItem('duel.view.v1')); a.v.q.d.got = []; localStorage.setItem('duel.view.v1', JSON.stringify(a)); });
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.waitForSelector('.screen.splash.ready', { timeout: 30000 }); await p.click('.screen.splash');
+    await p.waitForSelector('.screen.home', { timeout: 20000 }); await wait(1500);
+    await go(p, '.cost-entry.q', '.screen.quests'); await wait(1500);
+    const t4 = Date.now();
+    await p.evaluate(() => { const bt = document.querySelector('.q-takeall'); if (bt && !bt.disabled) bt.click(); });
+    await wait(1500);
+    asleep = false;
+    const settled = await until(async () => (await text(p)).includes('받음') && !(await pendOn(p)), 15000);
+    await wait(800);
+    assert(settled && countOf(t4, '/quest', ['claim']) === 1, `  이미 받은 걸 다시 눌러도 서버에 한 번 묻고 [받음] (${countOf(t4, '/quest', ['claim'])})`);
+    assert(!(await text(p)).includes(FAIL), '  이미 받은 것이면 "받지 못했습니다" 라고 하지 않는다');
     asleep = true;
     await home(p);
     await wait(2500);                                    // READ_SHARE_MS 뒤로
@@ -406,6 +442,35 @@ try {
     await q.close();
   }
   rankBroken = false;
+
+  console.log('순위: 내 등수는 받았는데 상위 목록이 비어 오면 지난번 목록');
+  rankNoList = true;
+  {
+    const q = await open('vc1');
+    await wait(1500);
+    await go(q, '.rank-card', '.rb-wrap'); await wait(2500);
+    const nk = await rbNicks(q);
+    assert((await rbMe(q)).startsWith('7등') && nk.includes('랭커1'), `  7등 · 지난번 목록 (${await rbMe(q)} · ${nk.length}줄)`);
+    await q.close();
+  }
+  rankNoList = false;
+
+  console.log('접속 시간: 못 보낸 채 앱이 꺼져도 다음에 켜면 이어서 보낸다');
+  {
+    const q = await open('vc1');
+    await wait(24000);                                  // 홈에서 24초 쌓는다(10초마다 폰에 적는다)
+    asleep = true;                                      // 꺼지는 순간 보내기도 실패하게
+    await q.close();
+    asleep = false;
+    const q2 = await open('vc1');
+    await wait(2500);
+    const t1 = Date.now();
+    await q2.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+    await wait(2000);
+    const s = Math.max(0, ...since(t1).filter(e => e.act === 'time').map(e => e.sec));
+    assert(s >= 18, `  다시 켠 뒤 보낸 접속 시간 ${s}초 — 꺼지기 전 몫(약 20초)이 들어 있다`);
+    await q2.close();
+  }
   asleep = true;
 
   console.log('다른 계정으로 들어오면 남의 우편함이 안 보이고, 처음이면 "접속 중" (비어 있다고 하지 않는다)');
