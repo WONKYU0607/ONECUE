@@ -13,11 +13,46 @@ import { useEffect, useState } from 'react';
 
 const GIVE_UP_MS = 150000, GAP_MS = 4000, PING_MS = 9000, MAX_RELOAD = 3;
 const noInternet = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+const nap = ms => new Promise(r => setTimeout(r, ms));
 
-/** 서버가 지금 깨어 있는가 (`/health`, 최대 `ms`). 받기·신청을 누르기 전에 본다 —
- *  자는 서버에 받기를 보내면 8초 넘게 아무 말 없이 기다리게 된다 */
+/** 서버가 지금 깨어 있는가 (`/health`, 최대 `ms`) */
 export async function serverUp(ms = 3000){
   try { return !!(await (await import('../net/connection.js')).wakeServer(ms)); } catch { return false; }
+}
+
+/** [stated] **받기·신청을 서버가 받을 때까지 이어서 보낸다** (2026-12-04 — 예전엔 "잠시 후 다시 눌러 주세요")
+ *
+ *  다른 게임들처럼 버튼은 "받는 중…" 으로 두고, 서버가 깨면 알아서 보낸다. 사용자에게 다시 누르라고 하지 않는다.
+ *  - `waitFirst` (서버가 자는 중인 걸 화면이 알 때): 깼는지(`/health`) 먼저 보고 보낸다 — **자는 서버에는 안 보낸다**
+ *  - 보냈는데 **답이 끊겼으면**(망) 서버가 받았는지 모른다 → 깨어 있는 걸 확인하고 **같은 요청을 다시** 보낸다.
+ *    서버는 이미 준 것을 두 번 주지 않는다(우편은 목록에서 빠지고, 퀘스트는 `got` 에 적힌다).
+ *    그래서 다시 보낸 답이 '없음' 이면 **앞서 받아진 것**일 수 있다 → 결과에 `unknown: true` 를 붙인다(화면은 '실패' 라고 안 한다)
+ *  - 깬 걸 확인하고 보낸 것도 계속 끊기면 3번까지만(서버 쪽 문제다)
+ *  - 2분 30초 안에 안 되면 그만둔다(`gaveUp`). 화면을 나가면(`alive()` 가 거짓) 더 보내지 않는다(`cancelled`)
+ *  - `onWait()` 는 **정말 기다리게 될 때** 한 번 불린다(화면 안내용) */
+export async function sendWhenUp(send, { waitFirst = false, alive = () => true, onWait = () => {} } = {}){
+  const t0 = Date.now();
+  let unknown = false, check = waitFirst, told = false, sent = 0;
+  const wait = () => { if (!told){ told = true; try { onWait(); } catch { /* 무시 */ } } };
+  while (alive()){
+    if (check){
+      if (!(await serverUp(PING_MS))){
+        if (!alive()) break;
+        wait();
+        if (Date.now() - t0 >= GIVE_UP_MS) return { ok: false, gaveUp: true, unknown };
+        await nap(GAP_MS);
+        continue;
+      }
+      if (!alive()) break;
+    }
+    const r = await send();
+    if (r && r.ok) return { ...r, unknown };
+    if (!(r && r.net)) return { ...(r || { ok: false }), unknown };   // 서버가 답했다 — 그게 결과다
+    unknown = true; check = true; wait();
+    if (++sent >= MAX_RELOAD || Date.now() - t0 >= GIVE_UP_MS) return { ...r, gaveUp: true, unknown };
+    await nap(GAP_MS);
+  }
+  return { ok: false, cancelled: true, unknown };
 }
 
 export default function useServerRetry(failed, reload){
@@ -34,7 +69,6 @@ export default function useServerRetry(failed, reload){
     setGaveUp(false);
     let live = true, tries = 0;
     const t0 = Date.now();
-    const nap = ms => new Promise(r => setTimeout(r, ms));
     (async () => {
       while (live){
         // 깬 게 확인되면 진짜로 받는다. 받기에 성공하면 `failed` 가 꺼져 이 고리는 끝난다.

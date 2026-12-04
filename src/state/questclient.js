@@ -6,7 +6,7 @@
 // `friends.js` 와 같은 방식 — 증표(token)를 실어 보내고, 서버가 본인을 확인한다.
 import { serverUrl } from '../net/connection.js';
 import { PERIODS, questsOf, claimable, keyOf, emptyPeriod, AI_STAGE_MAX } from './quests.js';
-import { loadView, saveView, myUid } from './viewcache.js';
+import { loadView, saveView, viewAt, myUid } from './viewcache.js';
 import { isCleared, modeKey } from './progress.js';
 import { setOwned } from './tryskin.js';
 
@@ -105,12 +105,13 @@ async function readQuestNow(){
  *  **기간이 바뀌었으면(날짜·주·달이 넘어감) 그 기간은 새 기간(0부터)으로** — 어제 진행도를 오늘 것처럼 안 보이게.
  *  같은 규칙(`keyOf`)을 서버도 쓴다 */
 export async function cachedQuest(){
-  const c = loadView(await myUid(), 'q');
+  const uid = await myUid();
+  const c = loadView(uid, 'q');
   if (!c) return null;
   const now = Date.now();
   // 코인은 홈 위쪽 바가 쓰는 값(`duel.coin.v1`)이 더 새것이다 — 판 보상·구매·받기마다 바뀐다.
   // 이 저장본은 퀘스트를 받아 올 때만 바뀌므로, 그 값이 있으면 그걸 쓴다
-  const out = { ok: true, cached: true, coin: known ? coin : (c.coin | 0), mail: Array.isArray(c.mail) ? c.mail : [] };
+  const out = { ok: true, cached: true, at: viewAt(uid, 'q'), coin: known ? coin : (c.coin | 0), mail: Array.isArray(c.mail) ? c.mail : [] };
   for (const p of PERIODS){
     const per = c[p];
     out[p] = per && per.key === keyOf(p, now) ? per : emptyPeriod(p, now);
@@ -286,6 +287,9 @@ const SEND_EVERY = 240;
 // DB 는 안 건드린다(`act=here`)
 const HERE_EVERY = 60;
 let acc = 0, pending = 0, timer = null, last = 0, hereAt = 0;
+// 보내기가 망에 막혔으면 이때까지는 4분 몫이 차도 다시 안 보낸다(1초마다 두드리지 않게)
+let retryAt = 0;
+const RETRY_GAP_MS = 30000;
 
 const visible = () =>
   (typeof document === 'undefined') || document.visibilityState !== 'hidden';
@@ -299,7 +303,7 @@ function tick(){
   if (!visible() || dt <= 0) return;
   const add = Math.min(2, dt);
   acc += add; pending += add;
-  if (pending >= SEND_EVERY){ flush(); hereAt = now; }
+  if (pending >= SEND_EVERY && now >= retryAt){ flush(); hereAt = now; }
   else if (now - hereAt >= HERE_EVERY * 1000){ hereAt = now; ask({ act: 'here' }).catch(() => {}); }
   checkDot();
 }
@@ -309,7 +313,13 @@ export function flush(){
   const sec = pending; pending = 0;
   if (sec <= 0) return Promise.resolve();
   sentSec += sec;                    // 다시 받아 올 때까지 화면·빨간 점은 이만큼 얹어 본다
-  return ask({ act: 'time', sec: String(sec) }).catch(() => {});
+  // [stated] **서버에 못 닿았으면 그 초를 버리지 않고 다시 들고 있는다** (2026-12-04).
+  // 예전엔 보내기 전에 0 으로 비워서, 서버가 자거나 망이 끊긴 순간 보낸 몫이 그대로 사라졌다.
+  // 서버가 **답을 했으면**(인정 0초여도) 다시 안 보낸다 — 하루 한도가 찬 것 같은 정상 거절을 30초마다 되풀이하지 않게.
+  // 답이 끊긴 채 서버가 이미 적었을 수도 있지만, 서버는 **실제로 흐른 시간**까지만 인정하므로 두 번 쌓이지 않는다
+  return ask({ act: 'time', sec: String(sec) }).then(r => {
+    if (r && r.net){ pending += sec; sentSec = Math.max(0, sentSec - sec); retryAt = Date.now() + RETRY_GAP_MS; }
+  }).catch(() => {});
 }
 
 /** 앱이 켜질 때 한 번 부른다 */

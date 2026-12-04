@@ -3,7 +3,8 @@
 // 지금은 퀘스트 보상만 들어오지만, 나중에 쿠폰·이벤트 선물도 같은 자리를 쓴다.
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchQuest, claimMail, setCoin, cachedQuest } from '../../state/questclient.js';
-import useServerRetry, { serverUp } from '../useServerRetry.js';
+import useServerRetry, { sendWhenUp } from '../useServerRetry.js';
+import { agoOf } from '../../state/viewcache.js';
 import { setInnerBack, releaseInnerBack } from '../../state/back.js';
 // 이 화면 안에는 접을 단계가 없다 — 하단 뒤로가기는 App 이 홈으로 보낸다
 const NO_INNER = () => false;
@@ -21,6 +22,8 @@ export default function Mailbox({ onBack }){
   // [stated] **서버에 못 닿았다(자는 중)** — '연결 못 함' 이 아니라 '접속 중', 깨면 알아서 다시 받는다 (2026-12-03)
   const [net, setNet] = useState(false);
   const [cached, setCached] = useState(false);   // 지금 보이는 건 지난번에 받아 둔 것
+  const [cAt, setCAt] = useState(0);             // 그걸 받은 시각 ("3분 전에 받은 내용이에요")
+  const [pend, setPend] = useState(null);        // 받는 중인 우편 번호('' = 전부) — 그 버튼에 "받는 중…"
 
   setInnerBack(NO_INNER);
   // **내가 건 것일 때만** 푼다 — 그냥 null 로 지우면 먼저 그려진 홈의 것까지 지워진다 (`back.js`)
@@ -29,6 +32,8 @@ export default function Mailbox({ onBack }){
   const fresh = useRef(false);    // 서버 답을 한 번이라도 받았다 — 그 뒤엔 저장해 둔 걸로 덮지 않는다
   // 받는 중이다 — 그사이 '서버 깸' 으로 다시 받은 것이 끝나도 버튼을 다시 켜지 않는다(두 번 눌림 방지)
   const taking = useRef(false);
+  const mounted = useRef(true);   // 화면을 나가면 기다리던 받기를 더 보내지 않는다
+  useEffect(() => () => { mounted.current = false; }, []);
   const load = useCallback(async () => {
     const r = await fetchQuest();
     if (r && r.ok){
@@ -49,7 +54,7 @@ export default function Mailbox({ onBack }){
     let live = true;
     cachedQuest().then(c => {
       if (!live || !c || fresh.current) return;
-      setBox(c.mail); setC(c.coin); setCached(true);
+      setBox(c.mail); setC(c.coin); setCached(true); setCAt(c.at || 0);
     }).catch(() => {});
     load();
     return () => { live = false; };
@@ -58,21 +63,21 @@ export default function Mailbox({ onBack }){
 
   const take = async id => {
     if (busy) return;
-    setBusy(true); setMsg('');
+    setBusy(true); setMsg(''); setPend(id);
     taking.current = true;
-    // 받기는 서버만 할 수 있다. **서버가 자는 중이면 보내지 않고 바로 알린다** —
-    // 보내면 8초 동안 아무 말 없이 기다리고, 깬 뒤에 그 요청이 처리될 수도 있다
-    if (net && !(await serverUp())){
-      taking.current = false;
-      setMsg(t('err.waitClaim')); setBusy(false);
-      return;
-    }
-    const r = await claimMail(id);
+    // [stated] 받기는 서버만 할 수 있다. **서버가 자는 중이면 보내지 않고 "받는 중…" 으로 기다렸다가,
+    // 깨면 알아서 보낸다** (2026-12-04 — 예전엔 "잠시 후 다시 눌러 주세요"). 나가면 취소
+    const r = await sendWhenUp(() => claimMail(id), {
+      waitFirst: net, alive: () => mounted.current, onWait: () => setMsg(t('err.waitAuto')) });
+    if (r.cancelled) return;
+    taking.current = false; setPend(null);
     // [stated] **"N 코인을 받았습니다" 알림은 안 띄운다.** 위쪽 코인 숫자가 바로 오르고
     // 받은 줄은 목록에서 사라지므로 그걸로 충분하다. 실패했을 때만 알린다
-    if (r && r.ok) setCoin(r.total, (r.mail || []).length);
-    else setMsg(t(r && r.net ? 'err.waitClaim' : 'q.fail'));
-    taking.current = false;
+    if (r.ok){ setCoin(r.total, (r.mail || []).length); setMsg(''); }
+    else if (r.gaveUp) setMsg(t('err.waitClaim'));
+    // 앞서 보낸 게 답만 끊긴 채 받아졌을 수 있다 — '실패' 라고 하지 않는다. 다시 받아 온 목록이 답이다
+    else if (r.unknown) setMsg('');
+    else setMsg(t('q.fail'));
     await load();
   };
 
@@ -89,14 +94,14 @@ export default function Mailbox({ onBack }){
       <div className="menu wide-menu q-wrap">
       <div className="q-list">
         {(off || (net && gaveUp)) && <p className="hint q-off">{t('err.offline')}</p>}
-        {net && !gaveUp && <p className="hint q-off">{t(cached ? 'err.waitCache' : 'err.waking')}</p>}
+        {net && !gaveUp && <p className="hint q-off">{t(cached ? 'err.waitCache' : 'err.waking', { ago: agoOf(t, cAt) })}</p>}
         {/* [stated] 없으면 **그냥 비운다** — '비어 있음' 을 크게 띄우지 않는다 */}
         {(box || []).map(m => (
           <div key={m.id} className="q-row">
             <div className="q-nm"><FitText>{t('mail.from', { p: t(FROM[m.p] || 'q.tab.d') })}</FitText></div>
             <div className="q-pay">+{(m.coin | 0).toLocaleString()}</div>
             <button className="room-btn" onClick={() => take(m.id)} disabled={busy}>
-              <span className="t">{t('mail.take')}</span>
+              <span className="t">{pend === m.id ? t('q.taking') : t('mail.take')}</span>
             </button>
           </div>
         ))}
@@ -107,7 +112,7 @@ export default function Mailbox({ onBack }){
       {/* [stated] **퀘스트의 [보상 한번에 받기] 와 같은 버튼으로** (2026-10-21 — 예전엔 금속 틀 [전부 받기 (N 코인)]).
           목록 바로 밑에 늘 있고, 받을 게 없으면 꺼진다 */}
       <button className="q-takeall" disabled={busy || !total} onClick={() => take('')}>
-        {t('q.takeAll')}
+        {pend === '' ? t('q.taking') : t('q.takeAll')}
       </button>
       {msg && <p className="res-wait">{msg}</p>}
       </div>

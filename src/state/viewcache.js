@@ -29,8 +29,29 @@ export function saveView(uid, name, val){
     let a = readAll();
     if (!a || a.uid !== uid) a = { uid, v: {} };
     a.v[name] = val;
+    // [stated] **받은 시각도 적는다** (2026-12-04) — 화면이 "3분 전에 받은 내용이에요" 라고 알려 주게
+    a.at = { ...(a.at && typeof a.at === 'object' ? a.at : {}), [name]: Date.now() };
     localStorage.setItem(KEY, JSON.stringify(a));
   } catch { /* 저장이 막혀도 화면은 돈다 */ }
+}
+
+/** 이 계정의 `name` 을 받은 시각 (모르면 0) */
+export function viewAt(uid, name){
+  if (!uid) return 0;
+  const a = readAll();
+  const at = a && a.uid === uid && a.at && a.at[name];
+  return Number.isFinite(at) ? at : 0;
+}
+
+/** "방금 / 3분 전에 / 2시간 전에 / 3일 전에 / 지난번에" — `t` 는 화면의 번역 함수 */
+export function agoOf(t, at, now = Date.now()){
+  if (!at) return t('ago.unk');
+  const m = Math.floor(Math.max(0, now - at) / 60000);
+  if (m < 1) return t('ago.now');
+  if (m < 60) return t('ago.min', { n: m });
+  const h = Math.floor(m / 60);
+  if (h < 24) return t('ago.hour', { n: h });
+  return t('ago.day', { n: Math.floor(h / 24) });
 }
 
 /** 지금 로그인한 계정 (없으면 null). 검사(개발 서버)에서는 주소의 계정 */

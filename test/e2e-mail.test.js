@@ -191,8 +191,9 @@ try {
     const r = await q({ act: 'mail', id: 'nope' });
     assert(r && r.ok === false, '  없는 우편을 받으면 서버가 실패로 답한다');
     const src = fs.readFileSync('src/ui/screens/Mailbox.jsx', 'utf8');
-    // [stated] 서버가 자는 중이면 '잠시 후 다시 눌러 주세요' (2026-12-03, `e2e-viewcache`)
-    assert(/setMsg\(t\(r && r\.net \? 'err\.waitClaim' : 'q\.fail'\)\)/.test(src), '  화면은 실패만 알린다');
+    // [stated] 서버가 자는 중이면 기다렸다가 깨면 알아서 보낸다 — 그래도 못 하면 '잠시 후 다시 눌러 주세요',
+    // 답만 끊겼던 것이면 '실패' 라고 안 한다 (2026-12-04, `e2e-viewcache`). 서버가 거절하면 그대로 실패
+    assert(/else setMsg\(t\('q\.fail'\)\)/.test(src), '  화면은 실패만 알린다');
   }
 
   console.log('e2e-mail.test.js 통과');

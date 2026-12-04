@@ -4,7 +4,8 @@
 // **못 받아도 화면은 떠야 한다** (서버가 자고 있을 수 있다).
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchQuest, claimQuest, setCoin, withTime, cachedQuest } from '../../state/questclient.js';
-import useServerRetry, { serverUp } from '../useServerRetry.js';
+import useServerRetry, { sendWhenUp } from '../useServerRetry.js';
+import { agoOf } from '../../state/viewcache.js';
 import { questsOf, PAY, doneOf, allDone, claimable } from '../../state/quests.js';
 import { setInnerBack, releaseInnerBack } from '../../state/back.js';
 // 이 화면 안에는 접을 단계가 없다 — 하단 뒤로가기는 App 이 홈으로 보낸다
@@ -43,6 +44,9 @@ export default function Quests({ onBack, search }){
   const [msg, setMsg] = useState('');
   // 받는 중이다 — 그사이 '서버 깸' 으로 다시 받은 것이 끝나도 버튼을 다시 켜지 않는다(두 번 눌림 방지)
   const taking = useRef(false);
+  const mounted = useRef(true);   // 화면을 나가면 기다리던 받기를 더 보내지 않는다
+  useEffect(() => () => { mounted.current = false; }, []);
+  const [pend, setPend] = useState(null);   // 받는 중인 것('' = 한번에) — 그 버튼에 "받는 중…"
 
   const load = useCallback(async () => {
     const r = await fetchQuest();
@@ -84,19 +88,17 @@ export default function Quests({ onBack, search }){
     if (busy) return;
     setBusy(true);
     // [stated] **"N 코인을 받았습니다" 알림은 안 띄운다.** 코인 숫자와 [받음] 표시로 충분하다
-    setMsg('');
+    setMsg(''); setPend(id);
     taking.current = true;
-    // 받기는 서버만 할 수 있다. **서버가 자는 중이면 보내지 않고 바로 알린다** (깨면 화면은 알아서 최신으로 바뀐다).
-    // 보내면 받기 전에 접속 시간부터 보내는데(`flush`), 자는 서버에 보내면 그 초가 사라진다
-    if (net && !(await serverUp())){
-      taking.current = false;
-      setMsg(t('err.waitClaim')); setBusy(false);
-      return;
-    }
-    const r = await claimQuest(tab, id);
-    if (r && r.ok) setCoin(r.total);
-    else if (r && r.net) setMsg(t('err.waitClaim'));
-    taking.current = false;
+    // [stated] 받기는 서버만 할 수 있다. **서버가 자는 중이면 보내지 않고 "받는 중…" 으로 기다렸다가,
+    // 깨면 알아서 보낸다** (2026-12-04 — 예전엔 "잠시 후 다시 눌러 주세요"). 나가면 취소
+    const r = await sendWhenUp(() => claimQuest(tab, id), {
+      waitFirst: net, alive: () => mounted.current, onWait: () => setMsg(t('err.waitAuto')) });
+    if (r.cancelled) return;
+    taking.current = false; setPend(null);
+    if (r.ok){ setCoin(r.total); setMsg(''); }
+    else if (r.gaveUp) setMsg(t('err.waitClaim'));
+    else setMsg('');      // 서버가 '없음' 이라고 했다 — 다시 받아 온 화면([받음])이 답이다
     await load();
   };
 
@@ -131,7 +133,7 @@ export default function Quests({ onBack, search }){
 
       <div className="q-list">
         {(off || (net && gaveUp)) && <p className="hint q-off">{t('err.offline')}</p>}
-        {net && !gaveUp && <p className="hint q-off">{t(data && data.cached ? 'err.waitCache' : 'err.waking')}</p>}
+        {net && !gaveUp && <p className="hint q-off">{t(data && data.cached ? 'err.waitCache' : 'err.waking', { ago: agoOf(t, data && data.at) })}</p>}
         {msg && <p className="hint q-off">{msg}</p>}
         {list.map(q => {
           const v = valOf(q);
@@ -146,7 +148,7 @@ export default function Quests({ onBack, search }){
               </div>
               <div className="q-pay">{`+${pay.each}`}</div>
               <button className="q-get" disabled={busy || off || !done || got}
-                      onClick={() => take(q.id)}>{got ? t('q.done') : t('q.get')}</button>
+                      onClick={() => take(q.id)}>{got ? t('q.done') : (pend === q.id ? t('q.taking') : t('q.get'))}</button>
             </div>
           );
         })}
@@ -161,7 +163,7 @@ export default function Quests({ onBack, search }){
               <div className="q-nm"><FitText>{t(ALL_KEY[tab])}</FitText></div>
               <div className="q-pay">{`+${pay.all}`}</div>
               <button className="q-get" disabled={busy || !on || gotAll}
-                      onClick={() => take('all')}>{gotAll ? t('q.done') : t('q.get')}</button>
+                      onClick={() => take('all')}>{gotAll ? t('q.done') : (pend === 'all' ? t('q.taking') : t('q.get'))}</button>
             </div>
           );
         })()}
@@ -169,7 +171,7 @@ export default function Quests({ onBack, search }){
 
       {/* [stated] 전부 완료 보상 줄 **바로 밑**. 목록이 길어 굴러가도 이 버튼은 늘 보인다 */}
       <button className="q-takeall" disabled={busy || !ready} onClick={() => take()}>
-        {t('q.takeAll')}
+        {pend === '' ? t('q.taking') : t('q.takeAll')}
       </button>
       </div>
     </div>

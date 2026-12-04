@@ -6,7 +6,7 @@
 //
 // **firebase 는 필요할 때만 받는다** — 정적으로 들여오면 첫 화면 묶음이 통째로 무거워진다.
 import { serverUrl } from '../net/connection.js';
-import { loadView, saveView, myUid } from './viewcache.js';
+import { loadView, saveView, viewAt, myUid } from './viewcache.js';
 
 const HTTP = serverUrl.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
 
@@ -56,8 +56,9 @@ export async function listFriends(){
 }
 /** [stated] 지난번에 받은 친구 목록 (없으면 null) — 서버가 자고 있어도 화면이 차게 (2026-12-03) */
 export async function cachedFriends(){
-  const c = loadView(await myUid(), 'fr');
-  return c ? { ok: true, cached: true, friends: c.friends || [], reqIn: c.reqIn || [], reqOut: c.reqOut || [] } : null;
+  const uid = await myUid();
+  const c = loadView(uid, 'fr');
+  return c ? { ok: true, cached: true, at: viewAt(uid, 'fr'), friends: c.friends || [], reqIn: c.reqIn || [], reqOut: c.reqOut || [] } : null;
 }
 
 /** 이름으로 신청.

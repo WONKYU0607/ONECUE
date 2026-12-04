@@ -7,7 +7,8 @@
 // 실패를 조용히 삼키면 "눌렀는데 아무 일도 안 일어난다"가 되어 사용자가 앱을 의심한다.
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { listFriends, addFriend, acceptFriend, rejectFriend, removeFriend, cachedFriends } from '../../state/friends.js';
-import useServerRetry, { serverUp } from '../useServerRetry.js';
+import useServerRetry, { sendWhenUp } from '../useServerRetry.js';
+import { agoOf } from '../../state/viewcache.js';
 import { setInnerBack, releaseInnerBack } from '../../state/back.js';
 // 이 화면 안에는 접을 단계가 없다 — 하단 뒤로가기는 App 이 홈으로 보낸다
 const NO_INNER = () => false;
@@ -30,6 +31,8 @@ export default function Friends({ onBack }){
   const [net, setNet] = useState(false);
   // 신청·수락 중이다 — 그사이 '서버 깸' 으로 다시 받은 것이 끝나도 버튼을 다시 켜지 않는다(두 번 눌림 방지)
   const acting = useRef(false);
+  const mounted = useRef(true);   // 화면을 나가면 기다리던 신청·수락을 더 보내지 않는다
+  useEffect(() => () => { mounted.current = false; }, []);
   const load = useCallback(async () => {
     const r = await listFriends();
     setData(d => (r && r.ok ? r : (d || { friends: [], reqIn: [], reqOut: [] })));
@@ -51,17 +54,17 @@ export default function Friends({ onBack }){
     if (busy) return;
     setBusy(true); setMsg('');
     acting.current = true;
-    // 신청·수락은 서버만 할 수 있다. **서버가 자는 중이면 보내지 않고 바로 알린다** —
-    // 보내면 8초 동안 아무 말 없이 기다리고, 깬 뒤에 그 요청이 처리될 수도 있다(다시 누르면 '이미 신청함')
-    if (net && !(await serverUp())){
-      acting.current = false;
-      setMsg(t('err.waitClaim')); setBusy(false);
-      return;
-    }
-    const r = await fn(arg);
-    if (!r || !r.ok) setMsg(t(r && r.net ? 'err.waitClaim' : (WHY[r && r.why] || 'fr.fail')));
-    else if (fn === addFriend) setMsg(t('fr.sent'));
+    // [stated] 신청·수락·삭제는 서버만 할 수 있다. **서버가 자는 중이면 보내지 않고 기다렸다가, 깨면 알아서 보낸다**
+    // (2026-12-04 — 예전엔 "잠시 후 다시 눌러 주세요"). 나가면 취소
+    const r = await sendWhenUp(() => fn(arg), {
+      waitFirst: net, alive: () => mounted.current, onWait: () => setMsg(t('err.waitAuto')) });
+    if (r.cancelled) return;
     acting.current = false;
+    if (r.ok) setMsg(fn === addFriend ? t('fr.sent') : '');
+    else if (r.gaveUp) setMsg(t('err.waitClaim'));
+    // 앞서 보낸 게 답만 끊긴 채 처리됐을 수 있다 — 다시 보내 '이미 신청함' 이면 보낸 것이다. 그 밖엔 다시 받은 목록이 답이다
+    else if (r.unknown) setMsg(fn === addFriend && r.why === 'already' ? t('fr.sent') : '');
+    else setMsg(t(WHY[r.why] || 'fr.fail'));
     await load();
   };
 
@@ -100,7 +103,7 @@ export default function Friends({ onBack }){
           </button>
         </div>
         {msg && <p className="hint">{msg}</p>}
-        {net && !gaveUp && data && data.cached && <p className="hint">{t('err.waitCache')}</p>}
+        {net && !gaveUp && data && data.cached && <p className="hint">{t('err.waitCache', { ago: agoOf(t, data.at) })}</p>}
 
         {d.reqIn.length > 0 && (
           <>
