@@ -267,6 +267,8 @@ export default {
   'err.waitCache': '서버에 접속 중이에요 · {ago} 받은 내용이에요',
   'err.waitClaim': '서버에 연결하지 못했어요. 잠시 후 다시 눌러 주세요',
   'err.waitAuto': '서버에 접속 중이에요. 연결되면 바로 처리돼요',
+  'err.waitNet': '인터넷에 연결되면 바로 처리돼요',
+  'err.waitAutoShort': '연결되면 바로 처리돼요',
   'ago.now': '방금',
   'ago.min': '{n}분 전에',
   'ago.hour': '{n}시간 전에',

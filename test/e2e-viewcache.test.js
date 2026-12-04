@@ -23,7 +23,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const GS = 9781, PX = 9782, VP = 5981;
 
 // ── 끌 수 있는 중계기 ──
-let asleep = false, holdMail = 0, rankBroken = false, lateMailOnce = false;
+let asleep = false, holdMail = 0, rankBroken = false, lateMailOnce = false, dropMailOnce = false, errMailNext = false;
 let frList = [{ uid: 'f1', nick: 'Friendy', score: { gun: 1500, melee: 1100 }, on: true }];
 // 순위: vc1 은 총격전만 기록이 있다(7등). 칼전·축구는 '기록 없음' + 상위 30명
 const RLIST = Array.from({ length: 30 }, (_, i) => ({ rank: i + 1, nick: '랭커' + (i + 1), score: 3000 - i * 10 }));
@@ -55,6 +55,16 @@ const px = http.createServer((req, res) => {
     req.pipe(up);
   };
   // 받기는 서버가 바로 처리하는데 **답만 9.5초 늦게** — 앱은 8초에 끊으므로 '받아졌는지 모름' 이 된다
+  // 받기가 서버까지 **안 가고** 끊긴다(9.5초 붙잡았다 끊음)
+  if (dropMailOnce && u.pathname === '/quest' && act === 'mail'){
+    dropMailOnce = false; setTimeout(() => res.destroy(), 9500); return;
+  }
+  // 다시 보낸 받기에 서버가 '오류' 로 답한다(DB 잠깐 실패 같은 것)
+  if (errMailNext && u.pathname === '/quest' && act === 'mail' && !lateMailOnce && !dropMailOnce){
+    errMailNext = false;
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+    res.end(JSON.stringify({ ok: false, why: 'err' })); return;
+  }
   if (lateMailOnce && u.pathname === '/quest' && act === 'mail'){
     lateMailOnce = false;
     const up = http.request({ host: '127.0.0.1', port: GS, path: req.url, method: req.method, headers: req.headers }, r2 => {
@@ -110,7 +120,9 @@ const go = async (p, sel, screen) => { await p.click(sel); await p.waitForSelect
 const home = async p => { await p.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate'))); await p.waitForSelector('.screen.home', { timeout: 10000 }); await wait(300); };
 const until = async (fn, ms) => { const end = Date.now() + ms; let v; while (Date.now() < end){ v = await fn(); if (v) return v; await wait(250); } return v; };
 const OFF = '연결하지 못했어요', WAKING = '서버에 접속 중이에요', CACHED = '받은 내용이에요', AGAIN = '잠시 후 다시 눌러 주세요';
-const AUTO = '연결되면 바로 처리돼요', TAKING = '받는 중…', FAIL = '받지 못했습니다';
+const AUTO = '연결되면 바로 처리돼요', FAIL = '받지 못했습니다', NETWAIT = '인터넷에 연결되면 바로 처리돼요';
+// 받는 중 — 버튼 크기는 그대로 두고 도는 표시(`.pend`)
+const pendOn = p => p.evaluate(() => !!document.querySelector('.pend'));
 const EMPTY = '받을 우편이 없습니다';
 const friendTab = p => p.evaluate(() => { const bt = [...document.querySelectorAll('.rb-tabs .menu-btn')].find(e => e.innerText.includes('친구')); if (bt) bt.click(); return !!bt; });
 const rbNicks = p => p.evaluate(() => [...document.querySelectorAll('.rb-row .rb-nick')].map(e => e.innerText));
@@ -170,8 +182,8 @@ try {
     // 받기는 서버만 한다 — 자는 동안 누르면 **보내지 않고** "받는 중…" 으로 기다린다 (다시 누르라고 안 한다)
     const t1 = Date.now();
     await p.evaluate(() => { const bt = [...document.querySelectorAll('.mailbox .q-row button')][0]; if (bt) bt.click(); });
-    const said = await until(() => text(p).then(x => x.includes(AUTO) && x.includes(TAKING)), 5000);
-    assert(said, `  받기를 누르면 "받는 중…" · "${AUTO}" (${((Date.now() - t1) / 1000).toFixed(1)}초)`);
+    const said = await until(async () => (await text(p)).includes(AUTO) && await pendOn(p), 5000);
+    assert(said, `  받기를 누르면 버튼에 도는 표시 · "${AUTO}" (${((Date.now() - t1) / 1000).toFixed(1)}초)`);
     await wait(6000);
     assert(countOf(t1, '/quest', ['mail']) === 0, '  6초 동안 받기 요청을 자는 서버에 안 보냈다');
     assert(await mailRows(p) === 2, '  받은 것으로 치지 않는다 (2통 그대로)');
@@ -198,7 +210,7 @@ try {
     assert(n, `  서버 값 3통에서 하나 받아 2통 (${await mailRows(p)})`);
     assert(await coinTag(p) === '800', `  코인 700+100 (${await coinTag(p)})`);
     assert(!tx.includes(CACHED) && !tx.includes(OFF) && !tx.includes(WAKING) && !tx.includes(AGAIN), '  안내 문구가 사라졌다');
-    assert(!tx.includes(AUTO) && !tx.includes(TAKING), '  "받는 중…" 이 끝났다');
+    assert(!tx.includes(AUTO) && !(await pendOn(p)), '  받는 중 표시가 끝났다');
     assert(countOf(t1, '/quest', ['mail']) === 1, `  받기 요청은 한 번 (${countOf(t1, '/quest', ['mail'])})`);
   }
 
@@ -207,12 +219,33 @@ try {
     lateMailOnce = true;
     const t1 = Date.now();
     await p.evaluate(() => { const bt = [...document.querySelectorAll('.mailbox .q-row button')][0]; if (bt) bt.click(); });   // 300 코인
-    const done = await until(async () => (await mailRows(p)) === 1 && !(await text(p)).includes(TAKING), 30000);
+    const done = await until(async () => (await mailRows(p)) === 1 && !(await pendOn(p)), 30000);
     const tx = await text(p);
     assert(done, `  하나 받아 1통 (${await mailRows(p)})`);
     assert(await coinTag(p) === '1,100', `  코인 800+300 — 한 번만 (${await coinTag(p)})`);
     assert(!tx.includes(FAIL) && !tx.includes(AGAIN), `  "받지 못했습니다" 라고 하지 않는다`);
     assert(countOf(t1, '/quest', ['mail']) === 2, `  받기 요청 2번(끊긴 것 + 다시) (${countOf(t1, '/quest', ['mail'])})`);
+  }
+
+  console.log('답이 끊긴 뒤 다시 보낸 받기에 서버가 오류로 답하면: 짐작하지 않고 다시 받아 온 우편함으로 판단');
+  {
+    // 가: 처음 것은 서버가 받았다(답만 끊김) → 다시 보낸 건 오류 → 우편함에서 빠졌으니 받아진 것. '실패' 라고 안 한다
+    lateMailOnce = true; errMailNext = true;
+    await p.evaluate(() => { const bt = [...document.querySelectorAll('.mailbox .q-row button')][0]; if (bt) bt.click(); });   // 500 코인
+    const done = await until(async () => (await mailRows(p)) === 0 && !(await pendOn(p)), 30000);
+    let tx = await text(p);
+    assert(done && await coinTag(p) === '1,600', `  받아졌다 — 0통 · 코인 1,600 (${await mailRows(p)}통 · ${await coinTag(p)})`);
+    assert(!tx.includes(FAIL), '  "받지 못했습니다" 라고 하지 않는다');
+    // 나: 처음 것이 서버까지 안 갔다 → 다시 보낸 건 오류 → 우편이 남아 있으니 실패라고 알린다
+    await put('vc1', { mail: [{ id: 'y:1', p: 'd', coin: 200, at: Date.now() }] });
+    await home(p); await wait(2500);
+    await go(p, '.cost-entry.m', '.screen.mailbox'); await wait(1000);
+    assert(await mailRows(p) === 1, `  새 우편 1통 (${await mailRows(p)})`);
+    dropMailOnce = true; errMailNext = true;
+    await p.evaluate(() => { const bt = [...document.querySelectorAll('.mailbox .q-row button')][0]; if (bt) bt.click(); });
+    const said = await until(() => text(p).then(x => x.includes(FAIL)), 30000);
+    tx = await text(p);
+    assert(said && await mailRows(p) === 1 && await coinTag(p) === '1,600', `  안 받아졌다 — "받지 못했습니다" · 1통 그대로 · 코인 그대로 (${await mailRows(p)}통 · ${await coinTag(p)})`);
     await home(p);
   }
 
@@ -228,14 +261,22 @@ try {
     const t1 = await tm();
     assert(t1 >= 600 && !tx.includes(OFF), `  일일 접속 시간이 지난번 값(10분) 이상 (${t1}초)`);
     const t2 = Date.now();
-    const clicked = await p.evaluate(() => { const bt = [...document.querySelectorAll('.q-row .q-get')].find(b => !b.disabled); if (bt) bt.click(); return !!bt; });
-    assert(clicked, '  다 찬 퀘스트의 [받기] 가 켜져 있다');
-    const said = await until(() => text(p).then(x => x.includes(AUTO) && x.includes(TAKING)), 5000);
-    assert(said, `  "받는 중…" · "${AUTO}"`);
-    await wait(5000);
+    // [보상 한번에 받기] 를 누른다 — 이 버튼(과 전부 완료 보상)은 **탭마다 있어서** 다른 탭에 잘못 돌 수 있다
+    const clicked = await p.evaluate(() => { const bt = document.querySelector('.q-takeall'); if (bt && !bt.disabled){ bt.click(); return true; } return false; });
+    assert(clicked, '  다 찬 퀘스트가 있어 [보상 한번에 받기] 가 켜져 있다');
+    const said = await until(async () => (await text(p)).includes(AUTO) && await pendOn(p), 5000);
+    assert(said, `  도는 표시 · "${AUTO}"`);
+    const dup = (await text(p)).split(WAKING).length - 1;
+    assert(dup === 1, `  "서버에 접속 중이에요" 는 한 번만 (${dup}번)`);
+    // 기다리는 동안 다른 탭(주간)으로 가면 그 탭의 [받기]·[한번에] 는 받는 중이 아니다
+    await p.evaluate(() => document.querySelectorAll('.q-tabs .room-btn')[1].click()); await wait(400);
+    assert(!(await pendOn(p)), '  주간 탭에는 도는 표시가 없다');
+    await p.evaluate(() => document.querySelectorAll('.q-tabs .room-btn')[0].click()); await wait(400);
+    assert(await pendOn(p), '  일일 탭으로 오면 다시 보인다');
+    await wait(4000);
     assert(countOf(t2, '/quest', ['claim', 'time']) === 0, `  5초 동안 받기·접속 시간을 자는 서버에 안 보냈다 (${since(t2).map(e => e.act).join(',')})`);
     asleep = false;
-    const got = await until(() => text(p).then(x => x.includes('받음') && !x.includes(TAKING)), 15000);
+    const got = await until(async () => (await text(p)).includes('받음') && !(await pendOn(p)), 15000);
     assert(got, '  서버가 깨면 알아서 받아 [받음]');
     assert(countOf(t2, '/quest', ['claim']) === 1, `  받기 요청은 한 번 (${countOf(t2, '/quest', ['claim'])})`);
     asleep = true;
@@ -286,9 +327,14 @@ try {
 
   console.log('친구 화면: 자는 동안 지난번 목록, 삭제를 눌러도 보내지 않고 바로 알린다');
   {
+    // 저장본을 45초 전에 받은 것으로 — 처음엔 "방금", 화면을 켜 둔 채 30초가 지나면 "1분 전에" 로 바뀌어야 한다
+    await p.evaluate(() => { const a = JSON.parse(localStorage.getItem('duel.view.v1')); a.at = { ...(a.at || {}), fr: Date.now() - 45000 }; localStorage.setItem('duel.view.v1', JSON.stringify(a)); });
     await p.evaluate(() => document.querySelector('.prof-btn')?.click()); await wait(800);
     await p.evaluate(() => document.querySelector('.prof-link')?.click());
     await p.waitForSelector('.screen', { timeout: 5000 }); await wait(1500);
+    assert((await text(p)).includes('방금 받은 내용이에요'), `  처음엔 "방금 받은 내용이에요" (${hintOf(await text(p))})`);
+    const ticked = await until(() => text(p).then(x => x.includes('1분 전에 받은 내용이에요')), 34000);
+    assert(ticked, `  켜 둔 채 30초 지나면 "1분 전에 받은 내용이에요" (${hintOf(await text(p))})`);
     const tx = await text(p);
     assert(tx.includes('Friendy') && tx.includes('Newbie'), `  지난번 친구 둘이 보인다`);
     assert(/(방금|\d+분 전에) 받은 내용이에요/.test(tx) && !tx.includes(OFF), `  "접속 중 · 방금/N분 전에 받은 내용" (${hintOf(tx)})`);
@@ -335,10 +381,15 @@ try {
     const tx = await text(q);
     assert(tx.includes(OFF) && !tx.includes(WAKING), `  인터넷 끊김 → 바로 "연결하지 못했어요" (${hintOf(tx)})`);
     assert(await mailRows(q) === 1, `  지난번 우편은 그대로 보인다 (1통) (${await mailRows(q)})`);
+    await q.evaluate(() => { const bt = [...document.querySelectorAll('.mailbox .q-row button')][0]; if (bt) bt.click(); });
+    const nw = await until(() => text(q).then(x => x.includes(NETWAIT)), 5000);
+    assert(nw, `  인터넷이 끊긴 채 받기를 누르면 "${NETWAIT}"`);
     asleep = false;
     await q.evaluate(() => { Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true }); window.dispatchEvent(new Event('online')); });
     const ok = await until(async () => { const t2 = await text(q); return !t2.includes(OFF) && !t2.includes(WAKING) && !t2.includes(CACHED); }, 3000);
     assert(ok, '  다시 연결되면 기다리지 않고 바로 받아 안내가 사라진다');
+    const took = await until(async () => (await mailRows(q)) === 0 && !(await text(q)).includes(NETWAIT), 12000);
+    assert(took && await coinTag(q) === '1,900', `  기다리던 받기도 알아서 됐다 (${await mailRows(q)}통 · ${await coinTag(q)})`);
     await q.close();
   }
   console.log('서버는 깨어 있는데 순위 받기만 계속 실패하면: 3번까지만 다시 묻는다 (DB 읽기가 쌓이지 않게)');

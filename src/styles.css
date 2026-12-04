@@ -1344,6 +1344,18 @@ transform-origin:center;white-space:nowrap}
 .q-takeall:active{filter:brightness(1.25)}
 .q-takeall:disabled{cursor:default;background:rgba(12,16,26,.7);border-color:rgba(120,140,170,.3);
   color:#8ea0b8;text-shadow:none;filter:none}
+/* [stated] **받는 중** — 버튼 크기는 그대로 두고 글자 대신 도는 표시 (2026-12-04).
+   글자를 "받는 중…" 으로 바꾸면 영어(Claiming…)에서 버튼이 넓어져 퀘스트 이름이 잘렸다.
+   글자는 자리만 차지하게 숨긴다(폭 유지). 꺼진 버튼의 흐림(.45)은 덜어 표시가 보이게 */
+.pend{position:relative}
+.q-get.pend,.q-takeall.pend{color:transparent !important;text-shadow:none}
+.q-get.pend:disabled,.room-btn.pend:disabled{opacity:.8}
+.room-btn.pend .t{visibility:hidden}
+.pend::after{content:'';position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-7px 0 0 -7px;
+  border:2px solid rgba(234,244,255,.85);border-right-color:transparent;border-radius:50%;
+  animation:pendSpin .8s linear infinite}
+@keyframes pendSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.pend::after{animation-duration:2.4s}}
 /* [stated] 재화 칸 — 코인으로 티켓 사기. 한 줄에 하나씩 쌓는다 */
 .shop-list.money{display:flex;flex-direction:column;gap:10px;padding:10px 8px}
 /* `.shop-card-in` 이 **세로 배치**라 그대로 쓰면 그림이 폭 0 으로 찌그러진다 → 가로로 돌린다.

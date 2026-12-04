@@ -267,6 +267,8 @@ export default {
   'err.waitCache': 'Connecting to the server · last updated {ago}',
   'err.waitClaim': "Couldn't reach the server. Please tap again in a moment",
   'err.waitAuto': 'Connecting to the server. It will go through once connected',
+  'err.waitNet': "It will go through once you're back online",
+  'err.waitAutoShort': 'It will go through once connected',
   'ago.now': 'just now',
   'ago.min': '{n} min ago',
   'ago.hour': '{n} h ago',

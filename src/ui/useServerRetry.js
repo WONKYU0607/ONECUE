@@ -13,6 +13,8 @@ import { useEffect, useState } from 'react';
 
 const GIVE_UP_MS = 150000, GAP_MS = 4000, PING_MS = 9000, MAX_RELOAD = 3;
 const noInternet = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+/** 폰 인터넷이 끊겼는가 — 기다림 안내를 '서버' 대신 '인터넷' 으로 */
+export const isOffline = noInternet;
 const nap = ms => new Promise(r => setTimeout(r, ms));
 
 /** 서버가 지금 깨어 있는가 (`/health`, 최대 `ms`) */
@@ -45,7 +47,8 @@ export async function sendWhenUp(send, { waitFirst = false, alive = () => true, 
       }
       if (!alive()) break;
     }
-    const r = await send();
+    let r;
+    try { r = await send(); } catch { r = { ok: false }; }   // 보내는 쪽 코드가 터져도 버튼이 '받는 중' 에 굳지 않게
     if (r && r.ok) return { ...r, unknown };
     if (!(r && r.net)) return { ...(r || { ok: false }), unknown };   // 서버가 답했다 — 그게 결과다
     unknown = true; check = true; wait();

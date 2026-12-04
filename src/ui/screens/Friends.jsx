@@ -7,7 +7,7 @@
 // 실패를 조용히 삼키면 "눌렀는데 아무 일도 안 일어난다"가 되어 사용자가 앱을 의심한다.
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { listFriends, addFriend, acceptFriend, rejectFriend, removeFriend, cachedFriends } from '../../state/friends.js';
-import useServerRetry, { sendWhenUp } from '../useServerRetry.js';
+import useServerRetry, { sendWhenUp, isOffline } from '../useServerRetry.js';
 import { agoOf } from '../../state/viewcache.js';
 import { setInnerBack, releaseInnerBack } from '../../state/back.js';
 // 이 화면 안에는 접을 단계가 없다 — 하단 뒤로가기는 App 이 홈으로 보낸다
@@ -49,6 +49,14 @@ export default function Friends({ onBack }){
     return () => { live = false; };
   }, [load]);
   const gaveUp = useServerRetry(net, load);
+  // "3분 전에 받은 내용이에요" 가 화면을 켜 둔 동안에도 맞게 — 저장본을 보여 주는 동안만 30초마다 다시 그린다
+  const showCached = !!(net && data && data.cached);
+  const [, reTick] = useState(0);
+  useEffect(() => {
+    if (!showCached) return undefined;
+    const id = setInterval(() => reTick(n => n + 1), 30000);
+    return () => clearInterval(id);
+  }, [showCached]);
 
   const act = async (fn, arg) => {
     if (busy) return;
@@ -57,13 +65,16 @@ export default function Friends({ onBack }){
     // [stated] 신청·수락·삭제는 서버만 할 수 있다. **서버가 자는 중이면 보내지 않고 기다렸다가, 깨면 알아서 보낸다**
     // (2026-12-04 — 예전엔 "잠시 후 다시 눌러 주세요"). 나가면 취소
     const r = await sendWhenUp(() => fn(arg), {
-      waitFirst: net, alive: () => mounted.current, onWait: () => setMsg(t('err.waitAuto')) });
+      waitFirst: net, alive: () => mounted.current, onWait: () => setMsg(t(isOffline() ? 'err.waitNet' : 'err.waitAuto')) });
     if (r.cancelled) return;
     acting.current = false;
     if (r.ok) setMsg(fn === addFriend ? t('fr.sent') : '');
     else if (r.gaveUp) setMsg(t('err.waitClaim'));
     // 앞서 보낸 게 답만 끊긴 채 처리됐을 수 있다 — 다시 보내 '이미 신청함' 이면 보낸 것이다. 그 밖엔 다시 받은 목록이 답이다
-    else if (r.unknown) setMsg(fn === addFriend && r.why === 'already' ? t('fr.sent') : '');
+    // (신청을 다시 보내면 '이미', 수락을 다시 보내면 '없음' 이 온다. 신청의 '없음' 은 없는 이름이라 그대로 알린다.
+    //  서버 오류 `err` 도 그대로 실패)
+    else if (r.unknown && fn === addFriend && r.why === 'already') setMsg(t('fr.sent'));
+    else if (r.unknown && fn !== addFriend && r.why === 'none') setMsg('');
     else setMsg(t(WHY[r.why] || 'fr.fail'));
     await load();
   };
@@ -102,7 +113,8 @@ export default function Friends({ onBack }){
             <span className="t">{t('fr.add')}</span>
           </button>
         </div>
-        {msg && <p className="hint">{msg}</p>}
+        {/* 아래 줄이 "서버에 접속 중이에요 · …" 라고 하면 기다림 안내는 뒷말만 — 같은 말을 두 번 안 한다 */}
+        {msg && <p className="hint">{showCached && !gaveUp && msg === t('err.waitAuto') ? t('err.waitAutoShort') : msg}</p>}
         {net && !gaveUp && data && data.cached && <p className="hint">{t('err.waitCache', { ago: agoOf(t, data.at) })}</p>}
 
         {d.reqIn.length > 0 && (

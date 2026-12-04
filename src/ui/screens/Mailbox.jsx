@@ -3,7 +3,7 @@
 // 지금은 퀘스트 보상만 들어오지만, 나중에 쿠폰·이벤트 선물도 같은 자리를 쓴다.
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchQuest, claimMail, setCoin, cachedQuest } from '../../state/questclient.js';
-import useServerRetry, { sendWhenUp } from '../useServerRetry.js';
+import useServerRetry, { sendWhenUp, isOffline } from '../useServerRetry.js';
 import { agoOf } from '../../state/viewcache.js';
 import { setInnerBack, releaseInnerBack } from '../../state/back.js';
 // 이 화면 안에는 접을 단계가 없다 — 하단 뒤로가기는 App 이 홈으로 보낸다
@@ -48,6 +48,7 @@ export default function Mailbox({ onBack }){
       setNet(n); setOff(!n);
     }
     if (!taking.current) setBusy(false);
+    return r;
   }, []);
   useEffect(() => {
     // [stated] **지난번 우편함을 먼저 보여 준다** (2026-12-03) — 서버가 자고 있어도 화면이 찬다
@@ -60,6 +61,13 @@ export default function Mailbox({ onBack }){
     return () => { live = false; };
   }, [load]);
   const gaveUp = useServerRetry(net, load);
+  // "3분 전에 받은 내용이에요" 가 화면을 켜 둔 동안에도 맞게 — 저장본을 보여 주는 동안만 30초마다 다시 그린다
+  const [, reTick] = useState(0);
+  useEffect(() => {
+    if (!(net && cached)) return undefined;
+    const id = setInterval(() => reTick(n => n + 1), 30000);
+    return () => clearInterval(id);
+  }, [net, cached]);
 
   const take = async id => {
     if (busy) return;
@@ -68,17 +76,22 @@ export default function Mailbox({ onBack }){
     // [stated] 받기는 서버만 할 수 있다. **서버가 자는 중이면 보내지 않고 "받는 중…" 으로 기다렸다가,
     // 깨면 알아서 보낸다** (2026-12-04 — 예전엔 "잠시 후 다시 눌러 주세요"). 나가면 취소
     const r = await sendWhenUp(() => claimMail(id), {
-      waitFirst: net, alive: () => mounted.current, onWait: () => setMsg(t('err.waitAuto')) });
+      waitFirst: net, alive: () => mounted.current, onWait: () => setMsg(t(isOffline() ? 'err.waitNet' : 'err.waitAuto')) });
     if (r.cancelled) return;
     taking.current = false; setPend(null);
     // [stated] **"N 코인을 받았습니다" 알림은 안 띄운다.** 위쪽 코인 숫자가 바로 오르고
     // 받은 줄은 목록에서 사라지므로 그걸로 충분하다. 실패했을 때만 알린다
     if (r.ok){ setCoin(r.total, (r.mail || []).length); setMsg(''); }
     else if (r.gaveUp) setMsg(t('err.waitClaim'));
-    // 앞서 보낸 게 답만 끊긴 채 받아졌을 수 있다 — '실패' 라고 하지 않는다. 다시 받아 온 목록이 답이다
-    else if (r.unknown) setMsg('');
-    else setMsg(t('q.fail'));
-    await load();
+    else if (!r.unknown) setMsg(t('q.fail'));
+    const now = await load();
+    // 앞서 보낸 게 **답만 끊긴 채 받아졌을 수 있다** — 그럴 땐 짐작하지 않고 **다시 받아 온 우편함으로** 판단한다:
+    // 그 우편이 빠졌으면 받아진 것(알림 없음), 남아 있으면 실패
+    if (!r.ok && !r.gaveUp && r.unknown){
+      const box2 = now && now.ok ? (now.mail || []) : null;
+      const still = !box2 || (id ? box2.some(m => m.id === id) : box2.length > 0);
+      setMsg(still ? t('q.fail') : '');
+    }
   };
 
   const total = (box || []).reduce((s, m) => s + (m.coin | 0), 0);
@@ -100,8 +113,10 @@ export default function Mailbox({ onBack }){
           <div key={m.id} className="q-row">
             <div className="q-nm"><FitText>{t('mail.from', { p: t(FROM[m.p] || 'q.tab.d') })}</FitText></div>
             <div className="q-pay">+{(m.coin | 0).toLocaleString()}</div>
-            <button className="room-btn" onClick={() => take(m.id)} disabled={busy}>
-              <span className="t">{pend === m.id ? t('q.taking') : t('mail.take')}</span>
+            {/* 받는 중이면 **버튼 크기는 그대로** 글자 자리에 도는 표시(`.pend`) — 글자를 바꾸면 폭이 달라져 줄이 밀린다 */}
+            <button className={'room-btn' + (pend === m.id ? ' pend' : '')} onClick={() => take(m.id)} disabled={busy}
+                    aria-busy={pend === m.id} aria-label={pend === m.id ? t('q.taking') : undefined}>
+              <span className="t">{t('mail.take')}</span>
             </button>
           </div>
         ))}
@@ -111,10 +126,12 @@ export default function Mailbox({ onBack }){
 
       {/* [stated] **퀘스트의 [보상 한번에 받기] 와 같은 버튼으로** (2026-10-21 — 예전엔 금속 틀 [전부 받기 (N 코인)]).
           목록 바로 밑에 늘 있고, 받을 게 없으면 꺼진다 */}
-      <button className="q-takeall" disabled={busy || !total} onClick={() => take('')}>
-        {pend === '' ? t('q.taking') : t('q.takeAll')}
+      <button className={'q-takeall' + (pend === '' ? ' pend' : '')} disabled={busy || !total} onClick={() => take('')}
+              aria-busy={pend === ''} aria-label={pend === '' ? t('q.taking') : undefined}>
+        {t('q.takeAll')}
       </button>
-      {msg && <p className="res-wait">{msg}</p>}
+      {/* 위 줄이 이미 "서버에 접속 중이에요" 라고 하면 기다림 안내는 뒷말만 — 같은 말을 두 번 안 한다 */}
+      {msg && <p className="res-wait">{net && !gaveUp && msg === t('err.waitAuto') ? t('err.waitAutoShort') : msg}</p>}
       </div>
     </div>
   );

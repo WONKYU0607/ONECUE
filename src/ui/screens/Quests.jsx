@@ -4,7 +4,7 @@
 // **못 받아도 화면은 떠야 한다** (서버가 자고 있을 수 있다).
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchQuest, claimQuest, setCoin, withTime, cachedQuest } from '../../state/questclient.js';
-import useServerRetry, { sendWhenUp } from '../useServerRetry.js';
+import useServerRetry, { sendWhenUp, isOffline } from '../useServerRetry.js';
 import { agoOf } from '../../state/viewcache.js';
 import { questsOf, PAY, doneOf, allDone, claimable } from '../../state/quests.js';
 import { setInnerBack, releaseInnerBack } from '../../state/back.js';
@@ -46,7 +46,10 @@ export default function Quests({ onBack, search }){
   const taking = useRef(false);
   const mounted = useRef(true);   // 화면을 나가면 기다리던 받기를 더 보내지 않는다
   useEffect(() => () => { mounted.current = false; }, []);
-  const [pend, setPend] = useState(null);   // 받는 중인 것('' = 한번에) — 그 버튼에 "받는 중…"
+  // 받는 중인 것 `{tab, id}` (id '' = 한번에) — 그 버튼에 "받는 중…". **탭도 같이 본다** —
+  // 기다리는 동안 다른 탭으로 가면 그 탭의 [받기]·[한번에] 는 받는 중이 아니다
+  const [pend, setPend] = useState(null);
+  const isPend = id => !!pend && pend.tab === tab && pend.id === id;
 
   const load = useCallback(async () => {
     const r = await fetchQuest();
@@ -88,12 +91,12 @@ export default function Quests({ onBack, search }){
     if (busy) return;
     setBusy(true);
     // [stated] **"N 코인을 받았습니다" 알림은 안 띄운다.** 코인 숫자와 [받음] 표시로 충분하다
-    setMsg(''); setPend(id);
+    setMsg(''); setPend({ tab, id });
     taking.current = true;
     // [stated] 받기는 서버만 할 수 있다. **서버가 자는 중이면 보내지 않고 "받는 중…" 으로 기다렸다가,
     // 깨면 알아서 보낸다** (2026-12-04 — 예전엔 "잠시 후 다시 눌러 주세요"). 나가면 취소
     const r = await sendWhenUp(() => claimQuest(tab, id), {
-      waitFirst: net, alive: () => mounted.current, onWait: () => setMsg(t('err.waitAuto')) });
+      waitFirst: net, alive: () => mounted.current, onWait: () => setMsg(t(isOffline() ? 'err.waitNet' : 'err.waitAuto')) });
     if (r.cancelled) return;
     taking.current = false; setPend(null);
     if (r.ok){ setCoin(r.total); setMsg(''); }
@@ -134,7 +137,8 @@ export default function Quests({ onBack, search }){
       <div className="q-list">
         {(off || (net && gaveUp)) && <p className="hint q-off">{t('err.offline')}</p>}
         {net && !gaveUp && <p className="hint q-off">{t(data && data.cached ? 'err.waitCache' : 'err.waking', { ago: agoOf(t, data && data.at) })}</p>}
-        {msg && <p className="hint q-off">{msg}</p>}
+        {/* 위 줄이 이미 "서버에 접속 중이에요" 라고 하면 기다림 안내는 뒷말만 — 같은 말을 두 번 안 한다 */}
+        {msg && <p className="hint q-off">{net && !gaveUp && msg === t('err.waitAuto') ? t('err.waitAutoShort') : msg}</p>}
         {list.map(q => {
           const v = valOf(q);
           const done = doneOf(q, { [q.id]: v });
@@ -147,8 +151,11 @@ export default function Quests({ onBack, search }){
                 <span>{q.time ? `${mmss(v)} / ${mmss(q.goal)}` : `${v} / ${q.goal}`}</span>
               </div>
               <div className="q-pay">{`+${pay.each}`}</div>
-              <button className="q-get" disabled={busy || off || !done || got}
-                      onClick={() => take(q.id)}>{got ? t('q.done') : (pend === q.id ? t('q.taking') : t('q.get'))}</button>
+              {/* 받는 중이면 **버튼 크기는 그대로** 글자 자리에 도는 표시(`.pend`) — 글자를 "받는 중…" 으로 바꾸면
+                  영어(Claiming…)에서 버튼이 넓어져 퀘스트 이름이 잘렸다 */}
+              <button className={'q-get' + (isPend(q.id) ? ' pend' : '')} disabled={busy || off || !done || got}
+                      aria-busy={isPend(q.id)} aria-label={isPend(q.id) ? t('q.taking') : undefined}
+                      onClick={() => take(q.id)}>{got ? t('q.done') : t('q.get')}</button>
             </div>
           );
         })}
@@ -162,16 +169,18 @@ export default function Quests({ onBack, search }){
             <div className={'q-row q-bonus' + (on ? ' done' : '') + (gotAll ? ' got' : '')}>
               <div className="q-nm"><FitText>{t(ALL_KEY[tab])}</FitText></div>
               <div className="q-pay">{`+${pay.all}`}</div>
-              <button className="q-get" disabled={busy || !on || gotAll}
-                      onClick={() => take('all')}>{gotAll ? t('q.done') : (pend === 'all' ? t('q.taking') : t('q.get'))}</button>
+              <button className={'q-get' + (isPend('all') ? ' pend' : '')} disabled={busy || !on || gotAll}
+                      aria-busy={isPend('all')} aria-label={isPend('all') ? t('q.taking') : undefined}
+                      onClick={() => take('all')}>{gotAll ? t('q.done') : t('q.get')}</button>
             </div>
           );
         })()}
       </div>
 
       {/* [stated] 전부 완료 보상 줄 **바로 밑**. 목록이 길어 굴러가도 이 버튼은 늘 보인다 */}
-      <button className="q-takeall" disabled={busy || !ready} onClick={() => take()}>
-        {pend === '' ? t('q.taking') : t('q.takeAll')}
+      <button className={'q-takeall' + (isPend('') ? ' pend' : '')} disabled={busy || !ready} onClick={() => take()}
+              aria-busy={isPend('')} aria-label={isPend('') ? t('q.taking') : undefined}>
+        {t('q.takeAll')}
       </button>
       </div>
     </div>
