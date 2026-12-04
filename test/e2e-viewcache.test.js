@@ -23,7 +23,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const GS = 9781, PX = 9782, VP = 5981;
 
 // ── 끌 수 있는 중계기 ──
-let asleep = false, holdMail = 0;
+let asleep = false, holdMail = 0, rankBroken = false;
 let frList = [{ uid: 'f1', nick: 'Friendy', score: { gun: 1500, melee: 1100 }, on: true }];
 // 순위: vc1 은 총격전만 기록이 있다(7등). 칼전·축구는 '기록 없음' + 상위 30명
 const RLIST = Array.from({ length: 30 }, (_, i) => ({ rank: i + 1, nick: '랭커' + (i + 1), score: 3000 - i * 10 }));
@@ -33,6 +33,9 @@ const px = http.createServer((req, res) => {
   const act = u.searchParams.get('act') || '';
   log.push({ at: Date.now(), path: u.pathname, act });
   if (asleep){ req.socket.destroy(); return; }
+  if (u.pathname === '/rank' && rankBroken){              // 서버는 깨어 있는데 순위만 고장 (JSON 이 아닌 500)
+    res.writeHead(500, { 'Access-Control-Allow-Origin': '*' }); res.end('oops'); return;
+  }
   if (u.pathname === '/rank'){
     const me = u.searchParams.get('uid') === 'e2e-uservc1' && u.searchParams.get('kind') === 'gun';
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
@@ -279,6 +282,20 @@ try {
     assert(ok, '  다시 연결되면 기다리지 않고 바로 받아 안내가 사라진다');
     await q.close();
   }
+  console.log('서버는 깨어 있는데 순위 받기만 계속 실패하면: 3번까지만 다시 묻는다 (DB 읽기가 쌓이지 않게)');
+  asleep = false; rankBroken = true;
+  {
+    const q = await open('vc1');
+    await wait(1500);
+    const t0 = Date.now();
+    await go(q, '.rank-card', '.rb-wrap');
+    await wait(40000);
+    const n = since(t0).filter(e => e.path === '/rank').length;
+    assert(n >= 2 && n <= 4, `  40초 동안 순위 요청 ${n}번 (처음 1 + 다시 3 이하)`);
+    assert((await rbMe(q)).startsWith('7등'), `  지난번 등수는 그대로 (${await rbMe(q)})`);
+    await q.close();
+  }
+  rankBroken = false;
   asleep = true;
 
   console.log('다른 계정으로 들어오면 남의 우편함이 안 보이고, 처음이면 "접속 중" (비어 있다고 하지 않는다)');

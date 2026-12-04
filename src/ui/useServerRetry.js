@@ -11,7 +11,7 @@
 //    "접속 중" 이라고 2분 넘게 띄우면 거짓말이 된다. 다시 연결되면(`online`) 바로 다시 본다
 import { useEffect, useState } from 'react';
 
-const GIVE_UP_MS = 150000, GAP_MS = 4000, PING_MS = 9000;
+const GIVE_UP_MS = 150000, GAP_MS = 4000, PING_MS = 9000, MAX_RELOAD = 3;
 const noInternet = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
 /** 서버가 지금 깨어 있는가 (`/health`, 최대 `ms`). 받기·신청을 누르기 전에 본다 —
@@ -32,13 +32,19 @@ export default function useServerRetry(failed, reload){
   useEffect(() => {
     if (!failed){ setGaveUp(false); return undefined; }
     setGaveUp(false);
-    let live = true;
+    let live = true, tries = 0;
     const t0 = Date.now();
     const nap = ms => new Promise(r => setTimeout(r, ms));
     (async () => {
       while (live){
-        // 깬 게 확인되면 진짜로 받는다. 받기에 성공하면 `failed` 가 꺼져 이 고리는 끝난다
-        if (await serverUp(PING_MS)){ if (!live) return; await reload(); }
+        // 깬 게 확인되면 진짜로 받는다. 받기에 성공하면 `failed` 가 꺼져 이 고리는 끝난다.
+        // **서버는 깨어 있는데 받기만 계속 실패하면**(서버 쪽 오류·아주 느림) 자는 게 아니다 —
+        // 3번까지만 하고 그만둔다(순위는 받을 때마다 DB 를 읽을 수 있다)
+        if (await serverUp(PING_MS)){
+          if (!live) return;
+          await reload();
+          if (live && ++tries >= MAX_RELOAD){ setGaveUp(true); return; }
+        }
         if (!live) return;
         if (Date.now() - t0 >= GIVE_UP_MS){ setGaveUp(true); return; }
         await nap(GAP_MS);
