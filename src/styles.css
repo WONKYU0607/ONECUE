@@ -1623,7 +1623,6 @@ border:1px solid #f0c86e;background:#141a28;font-family:var(--gf);color:#e8e8f0;
 /* ══ [stated] 레벨·월 출석 (2026-12-06) ══════════════════════════════════ */
 /* 홈 바로가기 [출석] · 화면 제목 그림 */
 .cost-entry.ic.a::before{--icq:var(--icattend)}
-.head-ic.a{--icq:var(--icattend)}
 /* 달력 칸 — 그림만, 폭은 내용만큼. 빨간 점은 칸 오른쪽 위 안쪽 (글자가 없다) */
 /* 그림은 다른 칸과 같은 16px — 키우면 줄 높이(28px)가 바뀌어 밑의 칸들과 겹친다 */
 .cost-entry.att-btn{flex:0 0 auto;padding:5px 10px}
@@ -1681,45 +1680,163 @@ border:1px solid #f0c86e;background:#141a28;font-family:var(--gf);color:#e8e8f0;
 .lv-what{flex:1 1 auto;min-width:0;font:700 12px/1.3 var(--gf);color:#e8e8f0}
 .lv-st{flex:0 0 auto;font:700 11px/1 var(--gf);color:#8fd8ff}
 
-/* ── 레벨업 창 ── */
+/* ══ [stated] 게임 창 — 레벨업 · 출석 (2026-12-06 "성의껏") ══════════════════
+   상점 상세 창과 같은 말씨: 어두운 남색 판 + 금빛 테두리 · 금색 버튼(`.sheet-go`) · 닫기(`.sheet-x`).
+   열릴 때 살짝 튀어나오고, 안의 것들이 차례로 떠오른다 */
+.gpop-back{position:fixed;inset:0;z-index:44;display:flex;align-items:center;justify-content:center;
+  padding:calc(var(--sat,0px) + 10px) 10px calc(var(--sab,0px) + 10px);box-sizing:border-box;
+  background:radial-gradient(120% 80% at 50% 42%,rgba(18,36,66,.62),rgba(2,4,10,.9) 70%);
+  animation:shopDim .2s ease-out}
+.gpop{position:relative;width:min(360px,100%);max-height:100%;overflow:hidden auto;box-sizing:border-box;
+  padding:14px 12px;border-radius:18px;color:#e8eef8;font-family:var(--gf);
+  background:linear-gradient(#1c2538,#0c121e 68%);border:1px solid rgba(255,200,100,.75);
+  box-shadow:0 0 0 3px #0a0e16,0 0 0 4px rgba(255,200,100,.28),0 20px 50px rgba(0,0,0,.75),
+    inset 0 1px 0 rgba(255,255,255,.1),inset 0 0 30px rgba(80,140,220,.08);
+  animation:gpopIn .34s cubic-bezier(.2,1.4,.4,1) both}
+/* 위 테두리에 빛 한 줄 */
+.gpop::before{content:'';position:absolute;left:22px;right:22px;top:0;height:2px;border-radius:2px;pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgba(255,230,150,.95),transparent)}
+@keyframes gpopIn{from{transform:scale(.8);opacity:0}to{transform:none;opacity:1}}
+@keyframes gpRise{from{transform:translateY(10px);opacity:0}to{transform:none;opacity:1}}
+
+/* ── 레벨업 ── 뒤에서 도는 빛살 · 육각 문장 · 보상 칸 */
 .lvup-back{z-index:45}
-.modal.lvup{width:min(300px,86vw);padding:18px 16px 16px;text-align:center;
-  border-color:#c8a24e;background:linear-gradient(#1c1608,#12121c 60%)}
-.lvup-t{margin:0;font:900 22px/1.2 var(--gf);color:#ffd34d;letter-spacing:2px;
-  text-shadow:0 2px 0 #6b4a10,0 0 12px rgba(255,211,77,.45)}
-.lvup-lv{margin:4px 0 12px;font:900 30px/1.1 var(--gf);color:#fff}
-.lvup-list{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;gap:6px}
-.lvup-list li{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;
-  padding:7px 8px;border-radius:5px;background:rgba(0,0,0,.35);font:900 14px/1.2 var(--gf);color:#ffe9a8}
-.lvup-list .coin-ico{width:18px;height:18px}
-.lvup-list .tk-ico{flex:0 0 20px;height:14px}
-.lvup-note{flex:1 0 100%;font:700 11px/1.3 var(--gf);color:#9fb0c8}
-.lvup-ok{width:100%}
+.gpop.lvup{width:min(300px,100%);padding:4px 16px 16px;text-align:center}
+.lvup-stage{position:relative;height:134px;margin:0 -16px;display:flex;align-items:center;justify-content:center}
+.lvup-rays{position:absolute;left:50%;top:50%;width:270px;height:270px;margin:-135px 0 0 -135px;border-radius:50%;
+  pointer-events:none;
+  background:repeating-conic-gradient(from 0deg,rgba(255,214,100,.3) 0deg 7deg,transparent 7deg 22.5deg);
+  -webkit-mask:radial-gradient(circle,#000 16%,transparent 64%);mask:radial-gradient(circle,#000 16%,transparent 64%);
+  animation:lvRays 16s linear infinite}
+@keyframes lvRays{to{transform:rotate(360deg)}}
+.lvup-glow{position:absolute;left:50%;top:50%;width:160px;height:160px;margin:-80px 0 0 -80px;border-radius:50%;
+  pointer-events:none;background:radial-gradient(circle,rgba(255,222,130,.5),rgba(255,180,60,.14) 45%,transparent 70%);
+  animation:lvPulse 2.2s ease-in-out infinite}
+@keyframes lvPulse{50%{transform:scale(1.12);opacity:.7}}
+/* 육각 문장: 바깥 금빛 테 + 안쪽 남색 판. 그림자는 잘리지 않게 겉 상자에 */
+.lvup-emb{position:relative;filter:drop-shadow(0 5px 10px rgba(0,0,0,.65)) drop-shadow(0 0 14px rgba(255,200,80,.35));
+  animation:lvDrop .6s .06s cubic-bezier(.2,1.5,.4,1) both}
+@keyframes lvDrop{from{transform:translateY(-34px) scale(.5);opacity:0}to{transform:none;opacity:1}}
+.lvup-hex{position:relative;display:block;width:94px;height:106px;padding:4px;box-sizing:border-box;overflow:hidden;
+  clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
+  background:linear-gradient(160deg,#fff6cf,#ffd34d 28%,#d38f22 60%,#7c500f)}
+/* 한 번 지나가는 빛 */
+.lvup-hex::after{content:'';position:absolute;top:-20%;bottom:-20%;left:-60%;width:40%;pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);transform:skewX(-20deg);
+  animation:lvShine 1s .65s ease-out both}
+@keyframes lvShine{from{left:-60%}to{left:130%}}
+.lvup-hex-in{display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;height:100%;
+  clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
+  background:radial-gradient(circle at 50% 32%,#2d65a8,#16305a 58%,#0b1730)}
+.lvup-lv{font:400 13px/1 var(--gf);color:#ffe39a;letter-spacing:2px}
+.lvup-num{font:400 42px/1 var(--gf);color:#fff;
+  text-shadow:0 0 12px rgba(120,200,255,.85),0 2px 0 #08152b}
+.lvup-num.long{font-size:32px}
+.lvup-t{margin:0;font:400 30px/1.15 var(--gf);letter-spacing:2px;
+  background:linear-gradient(#fffbe6,#ffe07a 45%,#f0a52a);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 2px 0 #6b4a10) drop-shadow(0 0 10px rgba(255,200,80,.45));
+  animation:gpRise .4s .2s ease-out both}
+.lvup-from{margin:5px 0 14px;font:400 13px/1.2 var(--gf);color:#9fb6d4;animation:gpRise .4s .26s ease-out both}
+.lvup-rw{display:flex;justify-content:center;gap:10px;margin:0 0 16px}
+.lvup-card{flex:0 1 116px;min-width:0;display:flex;flex-direction:column;align-items:center;gap:6px;
+  padding:11px 6px 10px;border-radius:12px;
+  background:linear-gradient(#24324d,#141d2e);border:1px solid rgba(255,200,100,.5);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 3px 0 rgba(0,0,0,.35);
+  animation:gpRise .4s .34s ease-out both}
+.lvup-card + .lvup-card{animation-delay:.44s}
+.lvup-card.tk{border-color:rgba(127,220,255,.5);background:linear-gradient(#1e3552,#121c2d)}
+.lvup-card .lvup-ic{flex:0 0 auto;width:36px;height:36px}
+.lvup-card .tk-ico.lvup-ic{width:44px;height:36px}
+.lvup-card b{font:400 22px/1 var(--gf);color:#ffe07a;text-shadow:0 2px 0 rgba(0,0,0,.55)}
+.lvup-card.tk b{color:#a8e6ff}
+.lvup-card span{font:400 11px/1 var(--gf);color:#8ea3bf;letter-spacing:1px}
+.lvup-ok{width:100%;animation:gpRise .4s .52s ease-out both}
 
 /* ── 월 출석 ── */
-.att-wrap{flex:1 1 auto;min-width:0;min-height:0;gap:8px;padding:10px 0 10px;overflow-y:auto}
-.att-count{margin:0;min-height:16px;text-align:center;font:900 14px/1.2 var(--gf);color:#ffe9a8}
-.att-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
-.att-cell{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;
-  padding:4px 1px 5px;border-radius:5px;min-width:0;
-  background:rgba(12,16,26,.78);border:1px solid rgba(120,140,170,.3)}
-.att-cell.hi{border-color:#c8a24e;background:rgba(40,30,8,.85)}
-.att-cell.next{border-color:#4ec9f0;box-shadow:0 0 0 1px rgba(78,201,240,.5) inset}
-.att-no{font:700 10px/1 var(--gf);color:#9fb0c8}
-.att-coin{width:16px;height:16px;image-rendering:pixelated;background:var(--iccoin) center/contain no-repeat}
-.att-pay{font:900 10px/1 var(--gf);color:#ffd873;letter-spacing:-.3px;white-space:nowrap}
-.att-cell.got > :not(.att-stamp){opacity:.4}
-/* 출석한 칸 — 빨간 도장(동그라미 + 체크). 그림 없이 그린다 */
-.att-stamp{position:absolute;inset:0;margin:auto;width:26px;height:26px;border-radius:50%;
-  border:2px solid #e0473a;box-shadow:0 0 0 1px rgba(0,0,0,.5);transform:rotate(-12deg)}
-.att-stamp::after{content:'';position:absolute;left:8px;top:3px;width:6px;height:12px;
-  border:solid #e0473a;border-width:0 3px 3px 0;transform:rotate(40deg)}
-.att-rule{margin:0;font-size:11px;letter-spacing:0;line-height:1.4;text-align:center}
-.att-take{margin-top:4px}
-.att-ad{flex:0 0 auto;width:100%;padding:10px;border-radius:7px;cursor:pointer;
-  background:linear-gradient(#7a5a14,#4a360a);border:1px solid #c8a24e;
-  font:900 13px/1.2 var(--gf);color:#ffe9a8;text-shadow:0 1px 2px rgba(0,0,0,.7)}
-.att-ad:active{filter:brightness(1.2)}
-.att-ad:disabled{cursor:default;background:rgba(12,16,26,.7);border-color:rgba(120,140,170,.3);
-  color:#8ea0b8;text-shadow:none;filter:none}
-.att-ad.pend{color:transparent !important;text-shadow:none}
+.att-back{z-index:44}
+.gpop.att-pop{width:min(372px,100%);padding:12px 11px 12px}
+.att-head{display:flex;align-items:center;gap:8px;margin:0 0 10px;padding:0 2px 10px;
+  border-bottom:1px solid rgba(255,200,100,.2)}
+.att-hic{flex:0 0 auto;width:34px;height:34px;image-rendering:pixelated;background:var(--icattend) center/contain no-repeat;
+  filter:drop-shadow(0 2px 3px rgba(0,0,0,.6))}
+.att-ht{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px}
+.att-ht h2{margin:0;font:400 20px/1.1 var(--gf);color:#fff;letter-spacing:1px;white-space:nowrap;
+  -webkit-text-stroke:.5px rgba(255,255,255,.45);text-shadow:0 0 10px rgba(110,200,255,.4),0 2px 3px rgba(0,0,0,.8)}
+.att-sub{font:400 12px/1.1 var(--gf);color:#ffd873;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.att-coins{flex:0 0 auto;display:flex;align-items:center;gap:4px;height:28px;padding:0 9px 0 6px;border-radius:14px;
+  background:rgba(0,0,0,.4);border:1px solid rgba(255,200,100,.45);font:400 13px/1 var(--gf);color:#ffe07a}
+.att-coins .coin-ico{width:16px;height:16px}
+.sheet-x.att-x{width:34px;height:34px;border-radius:10px}
+.att-note{margin:8px 0 0;text-align:center;font:400 12px/1.4 var(--gf);color:#9fb6d4}
+.att-head + .att-note{margin:0 0 8px}
+
+.att-prog{display:flex;align-items:center;gap:8px;margin:0 2px 10px}
+.att-prog-t{flex:0 0 auto;font:400 12px/1 var(--gf);color:#cfdcee;white-space:nowrap}
+.att-prog-bar{flex:1 1 auto;min-width:30px;height:7px;border-radius:4px;overflow:hidden;
+  background:rgba(0,0,0,.5);box-shadow:inset 0 0 0 1px rgba(255,200,100,.25)}
+.att-prog-bar i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#e0a63a,#ffe07a)}
+.att-prog-n{flex:0 0 auto;font:400 12px/1 var(--gf);color:#ffd873;white-space:nowrap}
+.att-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;padding-top:4px}
+.att-cell{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;
+  aspect-ratio:1/1.36;min-width:0;padding:0 0 5px;box-sizing:border-box;border-radius:9px;
+  background:linear-gradient(#1d283c,#121a29);border:1px solid #2e3f58;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 2px 0 rgba(0,0,0,.35)}
+.att-no{position:absolute;top:4px;left:5px;font:400 10px/1 var(--gf);color:#7f95b2}
+.att-coin{flex:0 0 auto;width:20px;height:20px;image-rendering:pixelated;
+  background:var(--iccoin) center/contain no-repeat;filter:drop-shadow(0 1px 1px rgba(0,0,0,.6))}
+/* 큰 보상 칸은 동전 두 닢을 겹쳐 그린다 */
+.att-coin.pile{width:24px;height:20px;background:var(--iccoin) 0 100%/17px no-repeat,var(--iccoin) 100% 0/17px no-repeat}
+.att-pay{font:400 10px/1 var(--gf);color:#ffd873;white-space:nowrap;letter-spacing:-.2px}
+.att-cell.hi{background:linear-gradient(#4c3810,#23180a);border-color:#e0ac46;
+  box-shadow:inset 0 0 10px rgba(255,200,80,.22),inset 0 1px 0 rgba(255,240,190,.25),0 2px 0 rgba(0,0,0,.35)}
+.att-cell.hi .att-no{color:#ffd873}
+.att-cell.hi .att-pay{color:#fff0b0}
+/* 오늘 찍을 칸 — 하늘색으로 숨쉬듯 빛나고 위에 [오늘] */
+.att-cell.next{border-color:#7fdcff;background:linear-gradient(#1f3b5a,#14243a);animation:attPulse 1.5s ease-in-out infinite}
+.att-cell.hi.next{background:linear-gradient(#4c3810,#23180a)}
+@keyframes attPulse{0%,100%{box-shadow:0 0 0 1px rgba(127,220,255,.5),0 0 6px rgba(127,220,255,.3)}
+  50%{box-shadow:0 0 0 2px rgba(127,220,255,.95),0 0 16px rgba(127,220,255,.7)}}
+.att-today{position:absolute;top:-7px;left:50%;transform:translateX(-50%);padding:2px 5px;border-radius:6px;
+  font:400 9px/1 var(--gf);color:#06202e;white-space:nowrap;background:linear-gradient(#c8f3ff,#5fcdf5);
+  box-shadow:0 1px 2px rgba(0,0,0,.55)}
+.att-cell.got{background:linear-gradient(#171e2c,#0f1520);border-color:#263449}
+.att-cell.hi.got{background:linear-gradient(#2c2210,#18120a);border-color:#7a5f2a}
+.att-cell.got > :not(.att-stamp){opacity:.3}
+/* 도장 — 붉은 인주, 두 겹 고리 + 체크. 비스듬히 */
+.att-stamp{position:absolute;left:50%;top:52%;width:84%;aspect-ratio:1;box-sizing:border-box;border-radius:50%;
+  transform:translate(-50%,-50%) rotate(-14deg);border:2.5px solid rgba(228,54,42,.92);
+  background:radial-gradient(circle,rgba(228,54,42,.16),rgba(228,54,42,.05) 62%,transparent 72%);
+  box-shadow:0 0 3px rgba(228,54,42,.35)}
+.att-stamp::before{content:'';position:absolute;inset:2.5px;border-radius:50%;border:1px solid rgba(228,54,42,.75)}
+.att-stamp::after{content:'';position:absolute;left:35%;top:16%;width:22%;height:44%;
+  border:solid rgba(236,58,46,.96);border-width:0 3px 3px 0;transform:rotate(40deg)}
+/* [stated] 도장 찍히는 연출 — 크게 위에서 내려와 쾅(47%), 살짝 튀었다 자리 잡는다. 닿는 순간 칸이 눌리고 인주가 번진다 */
+.att-stamp.new{animation:attStampIn .55s cubic-bezier(.25,1.3,.5,1) both}
+@keyframes attStampIn{
+  0%{transform:translate(-50%,-50%) rotate(-38deg) scale(2.7);opacity:0}
+  47%{transform:translate(-50%,-50%) rotate(-12deg) scale(.86);opacity:1}
+  68%{transform:translate(-50%,-50%) rotate(-15deg) scale(1.08)}
+  100%{transform:translate(-50%,-50%) rotate(-14deg) scale(1);opacity:1}}
+.att-cell.stamping{z-index:2;animation:attHit .34s .25s ease-out both}
+@keyframes attHit{25%{transform:translateY(2px) scale(.94)}60%{transform:translateY(-1px) scale(1.03)}100%{transform:none}}
+.att-cell.stamping::after{content:'';position:absolute;left:50%;top:52%;width:100%;aspect-ratio:1;border-radius:50%;
+  pointer-events:none;border:2px solid rgba(255,110,80,.85);opacity:0;transform:translate(-50%,-50%) scale(.5);
+  animation:attInk .5s .26s ease-out both}
+@keyframes attInk{0%{opacity:.9;transform:translate(-50%,-50%) scale(.5)}100%{opacity:0;transform:translate(-50%,-50%) scale(1.8)}}
+
+.att-rule{margin:11px 2px 11px;font:400 11px/1.45 var(--gf);color:#8197b4;text-align:center;letter-spacing:0}
+.att-acts{display:flex;flex-direction:column;gap:8px}
+.sheet-go.att-take{height:50px;font-size:19px}
+.sheet-go.att-ad{height:44px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;letter-spacing:0;
+  background:linear-gradient(#2f6ea8,#1b4472);border-color:#5a96c8;color:#eaf4ff;
+  box-shadow:0 3px 0 #0e2a48,0 0 14px rgba(80,160,240,.2)}
+.sheet-go.att-ad:disabled{opacity:1;background:rgba(20,28,42,.92);border-color:#2e3f58;color:#7f95b2;box-shadow:none}
+/* 광고 표시 — 작은 재생 단추 */
+.att-adic{position:relative;flex:0 0 auto;width:20px;height:15px;border-radius:4px;background:rgba(255,255,255,.92)}
+.att-adic::after{content:'';position:absolute;left:8px;top:3.5px;border-style:solid;border-width:4px 0 4px 6px;
+  border-color:transparent transparent transparent #1b4472}
+.sheet-go.att-take.pend,.sheet-go.att-ad.pend{color:transparent !important}
+.sheet-go.att-ad.pend > *{visibility:hidden}
+@media (prefers-reduced-motion: reduce){
+  .lvup-rays,.lvup-glow,.att-cell.next{animation:none}
+}

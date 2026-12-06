@@ -328,6 +328,12 @@ export const sfx = {
            type:'square', space:0.08, attack:0.001 });
   },
 
+  // [stated] **출석 도장** (2026-12-06) — 도장이 종이에 닿는 둔탁한 '쿵' 한 번 (짧은 저음 + 종이 마찰)
+  stamp(){
+    body({ dur:0.13, vol:0.22, f0:170, f1:62, space:0.15, attack:0.001 });
+    hiss({ dur:0.05, vol:0.12, type:'lowpass', f0:1300, q:0.7 });
+  },
+
   // [stated] **레트로 레벨업 음.** 사각파를 계단식으로 올린다 —
   // 옛 게임의 '띠리링'. 음을 겹치지 않고 하나씩 끊어 올려야 그 느낌이 난다
   rankUp(){

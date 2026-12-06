@@ -3,7 +3,7 @@
 // 규칙(`src/state/level.js`)과 서버(가짜 저장소로 진짜와 같은 코드)를 같이 본다:
 //  - 경험치: 빠른 매칭 승 30 · 패/무 15 (중간에 나간 사람·봇은 없음), 퀘스트 보상 하나에 20
 //  - 레벨: 1→2 에 100, 한 레벨마다 +20, 최대 50. 닿을 때마다 코인 300, 5·15·…·45 티켓 3 + 1,000,
-//    10·20·40 +2,000, 30·50 코인 스킨·아레나 하나(다 가졌으면 5,000)
+//    10·20·30… +2,000 — [stated] **코인과 티켓만**(스킨 없음), 상한 없음
 //  - 티켓: 시간 충전 5장 그대로, 코인으로 사기·레벨 보상은 10장까지
 //  - 월 출석: n번째 출석이 n번째 칸, 코인만, 광고로 그날 한 번 더(하루 한 번, 티켓 광고 5번과 따로)
 process.env.E2E_FAKE_STORE = '1';
@@ -14,7 +14,6 @@ process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 const L = await import('../src/state/level.js');
 const Q = await import('../src/state/quests.js');
 const S = await import('../server/store.js');
-const { COIN_SKINS, COIN_ARENAS } = await import('../src/game/skins.js');
 
 const RealDate = Date;
 const at = t => {
@@ -57,19 +56,20 @@ console.log('경험치 표 — 1→2 에 100, 한 레벨마다 +20, 상한 없�
 
 console.log('레벨 보상 표');
 {
-  const bits = lv => { const r = L.levelReward(lv); return `${r.coin}/${r.tk}/${r.skin ? 'S' : '-'}`; };
+  const bits = lv => { const r = L.levelReward(lv); return `${r.coin}/${r.tk}/${'skin' in r || 'own' in r ? 'S' : '-'}`; };
   assert(bits(2) === '300/0/-' && bits(9) === '300/0/-', '  보통 레벨 코인 300');
   for (const lv of [5, 15, 25, 35, 45]) assert(bits(lv) === '1300/3/-', `  ${lv}레벨 티켓 3 + 코인 1,300 (${bits(lv)})`);
   for (const lv of [10, 20, 40]) assert(bits(lv) === '2300/0/-', `  ${lv}레벨 코인 2,300 (${bits(lv)})`);
-  for (const lv of [30, 50]) assert(bits(lv) === '300/0/S', `  ${lv}레벨 스킨 + 코인 300 (${bits(lv)})`);
-  // [stated] 50 이후에도 같은 규칙 — 끝자리 5 티켓, 끝자리 0 코인 2,000, 스킨은 30 부터 20레벨마다
+  // [stated] 스킨은 안 준다 — 30·50 도 끝자리 0 처럼 코인 2,000
+  for (const lv of [30, 50]) assert(bits(lv) === '2300/0/-', `  ${lv}레벨 코인 2,300 · 스킨 없음 (${bits(lv)})`);
+  // [stated] 50 이후에도 같은 규칙 — 끝자리 5 티켓, 끝자리 0 코인 2,000
   for (const lv of [55, 65, 105]) assert(bits(lv) === '1300/3/-', `  ${lv}레벨 티켓 3 + 코인 1,300 (${bits(lv)})`);
   for (const lv of [60, 80, 100, 120]) assert(bits(lv) === '2300/0/-', `  ${lv}레벨 코인 2,300 (${bits(lv)})`);
-  for (const lv of [70, 90, 110, 130]) assert(bits(lv) === '300/0/S', `  ${lv}레벨 스킨 (${bits(lv)})`);
+  for (const lv of [70, 90, 110, 130]) assert(bits(lv) === '2300/0/-', `  ${lv}레벨 코인 2,300 (${bits(lv)})`);
   assert(bits(51) === '300/0/-' && bits(99) === '300/0/-', '  나머지는 코인 300');
   let coin = 0, tk = 0, sk = 0;
   for (let lv = 2; lv <= 50; lv++){ const r = L.levelReward(lv); coin += r.coin; tk += r.tk; sk += r.skin ? 1 : 0; }
-  assert(coin === 49 * 300 + 5 * 1000 + 3 * 2000 && tk === 15 && sk === 2, `  1→50 합: 코인 ${coin} · 티켓 ${tk} · 스킨 ${sk}`);
+  assert(coin === 49 * 300 + 5 * 1000 + 5 * 2000 && tk === 15 && sk === 0, `  1→50 합: 코인 ${coin} · 티켓 ${tk} · 스킨 ${sk}`);
 }
 
 console.log('출석 칸 보상');
@@ -155,39 +155,25 @@ console.log('레벨 보상 — 서버가 자기 경험치로, 한 번만');
   assert(r4.ok && r4.tkGot === 0 && doc(u).tk === 12, `  10장 넘게 들고 있으면 그대로 (${doc(u).tk})`);
 }
 
-console.log('30·50레벨 — 안 가진 코인 스킨·아레나 하나, 다 가졌으면 코인 5,000');
+console.log('30·50레벨 — 스킨은 안 준다, 코인만 (가진 것도 그대로)');
 {
   const u = 'sk1';
-  S.fakePut(u, { coin: 0, xp: L.xpAt(30), lvGot: 29, own: { gun: [1, 2, 6] } });
+  S.fakePut(u, { coin: 0, xp: L.xpAt(50), lvGot: 1, own: { gun: [1, 2, 6] } });
   const r = await S.claimLevel(u);
-  assert(r.ok && r.skins.length === 1 && r.skins[0].kind === 'gun' && r.skins[0].id === 7 && r.coin === 300,
-    `  가진 6번 다음의 7번 총격전 스킨 (${JSON.stringify(r.skins)} · 코인 ${r.coin})`);
-  assert(JSON.stringify(doc(u).own.gun) === '[1,2,6,7]' && r.own && JSON.stringify(r.own.gun) === '[1,2,6,7]', '  보유에 들어갔다 (결제 스킨은 그대로)');
-  // 전부 가졌다
-  const all = { gun: COIN_SKINS.gun.map(x => x.id), melee: COIN_SKINS.melee.map(x => x.id), arena: COIN_ARENAS.melee.map(x => x.id) };
-  S.fakePut(u, { coin: 0, xp: L.xpAt(50), lvGot: 49, own: all });
-  const r2 = await S.claimLevel(u);
-  assert(r2.ok && r2.skins.length === 0 && r2.coin === 300 + 5000 && doc(u).coin === 5300, `  다 가졌으면 코인 5,000 (${r2.coin})`);
-  // 남은 게 아레나뿐이면 아레나
-  S.fakePut(u, { coin: 0, xp: L.xpAt(30), lvGot: 29, own: { gun: all.gun, melee: all.melee, arena: [6] } });
-  const r3 = await S.claimLevel(u);
-  assert(r3.ok && r3.skins[0].kind === 'arena' && r3.skins[0].id === 7, `  아레나 (${JSON.stringify(r3.skins)})`);
-  // 30·50 을 한 번에 넘기면 두 개
-  S.fakePut(u, { coin: 0, xp: L.xpAt(50), lvGot: 1, own: {} });
-  const r4 = await S.claimLevel(u);
-  assert(r4.ok && r4.skins.length === 2 && r4.skins[0].id !== r4.skins[1].id, `  두 레벨을 한 번에 넘기면 서로 다른 둘 (${JSON.stringify(r4.skins)})`);
+  // 2~50: 300 x 49 + 끝자리 5 다섯 번 1,000 + 끝자리 0 다섯 번 2,000
+  assert(r.ok && r.coin === 49 * 300 + 5 * 1000 + 5 * 2000 && !('skins' in r) && !('own' in r),
+    `  1→50 한 번에: 코인 ${r.coin}, 스킨 없음`);
+  assert(JSON.stringify(doc(u).own.gun) === '[1,2,6]' && !doc(u).own.melee && !doc(u).own.arena, '  보유 스킨은 안 바뀐다');
 }
 
 console.log('50 을 넘어서도 — 같은 규칙으로 받는다');
 {
   const u = 'lv60';
-  const own = { gun: COIN_SKINS.gun.map(x => x.id), melee: COIN_SKINS.melee.map(x => x.id), arena: [6, 7] };
-  S.fakePut(u, { coin: 0, xp: L.xpAt(71), lvGot: 50, tk: 0, at: Date.now(), own });
+  S.fakePut(u, { coin: 0, xp: L.xpAt(71), lvGot: 50, tk: 0, at: Date.now() });
   const r = await S.claimLevel(u);
-  // 51~71: 300 x 21 + 55·65 각 1,000 + 60 2,000 + 70 스킨(아레나 8번 하나 남음) · 티켓 6
-  assert(r.ok && r.from === 50 && r.to === 71 && r.coin === 21 * 300 + 2000 + 2000 && r.tk === 6,
+  // 51~71: 300 x 21 + 55·65 각 1,000 + 60·70 각 2,000 · 티켓 6
+  assert(r.ok && r.from === 50 && r.to === 71 && r.coin === 21 * 300 + 2000 + 4000 && r.tk === 6,
     `  51~71레벨 (코인 ${r.coin} · 티켓 ${r.tk})`);
-  assert(r.skins.length === 1 && r.skins[0].kind === 'arena' && r.skins[0].id === 8, `  70레벨 스킨 (${JSON.stringify(r.skins)})`);
   assert(doc(u).lvGot === 71, '  받은 레벨 71');
 }
 
@@ -198,6 +184,7 @@ console.log('코인으로 티켓 사기 — 10장까지');
   S.fakePut(u, { coin: 5000, tk: 9, at: Date.now(), buy: null });
   const a = await S.buyTicket(u, false);
   assert(a.ok && doc(u).tk === 10 && doc(u).coin === 4500, `  9 → 10장 (${doc(u).tk})`);
+  assert(a.tk === 10, `  산 뒤 장수를 알려 준다 — 앱이 10장이면 [구매] 를 끈다 (${a.tk})`);
   const b = await S.buyTicket(u, false);
   assert(!b.ok && b.why === 'full' && doc(u).tk === 10 && doc(u).coin === 4500, '  10장이면 막고 코인도 안 깎는다');
   S.fakePut(u, { tk: 5, buy: null });

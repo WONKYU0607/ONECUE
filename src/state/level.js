@@ -50,19 +50,15 @@ export function recordXp(record){
 export const xpOfDoc = v => (!v ? 0 : (v.bot ? recordXp(v.record) : Math.max(0, v.xp | 0)));
 
 // ── 레벨 보상 ─────────────────────────────────────────────────
-// [stated] 그 레벨에 **닿을 때마다**:
+// [stated] 그 레벨에 **닿을 때마다** — **코인과 티켓만** (2026-12-06, 스킨은 뺐다):
 //   매 레벨 코인 300
-//   5·15·25·35·45 …  티켓 3장 + 코인 1,000          (끝자리 5)
-//   10·20·40·60 …    코인 2,000                     (끝자리 0, 스킨 레벨 빼고)
-//   30·50·70·90 …    코인 스킨·아레나 중 안 가진 것 하나 (다 가졌으면 코인 5,000)
-// [stated] 50 이후에도 **같은 규칙 그대로** (2026-12-06 상한을 없애며) — 스킨은 30 부터 20레벨마다
+//   5·15·25·35·45 …  티켓 3장 + 코인 1,000   (끝자리 5)
+//   10·20·30·40 …    코인 2,000             (끝자리 0)
+// [stated] 상한 없음 — 50 이후에도 같은 규칙
 export const LV_COIN = 300;
-export const LV_SKIN_COIN = 5000;
-export const isSkinLv = lv => lv >= 30 && (lv - 30) % 20 === 0;
 export function levelReward(lv){
-  const r = { lv, coin: LV_COIN, tk: 0, skin: false };
+  const r = { lv, coin: LV_COIN, tk: 0 };
   if (lv % 10 === 5){ r.coin += 1000; r.tk = 3; }
-  else if (isSkinLv(lv)) r.skin = true;
   else if (lv % 10 === 0) r.coin += 2000;
   return r;
 }

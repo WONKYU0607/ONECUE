@@ -1139,8 +1139,7 @@ import {
   BUY_TK_MAX, BUY_SOC_MAX, PLAY_DAY_MAX, countsOf as questCounts, matchCoin, aiStagePay,
   AD_DAY_MAX, AD_FFA_MAX, TICKET_HOLD
 } from '../src/state/quests.js';
-import { XP_QUEST, matchXp, xpOfDoc, levelOf, levelReward, LV_SKIN_COIN, attReward, attDays } from '../src/state/level.js';
-import { COIN_SKINS, COIN_ARENAS } from '../src/game/skins.js';
+import { XP_QUEST, matchXp, xpOfDoc, levelOf, levelReward, attReward, attDays } from '../src/state/level.js';
 
 // **검사 전용** — `E2E_FAKE_STORE=1` 이면 파이어스토어 없이 같은 코드를 돌린다.
 // 트랜잭션 흉내: 문서를 꺼내 주고, 쓰면 합쳐 넣는다 (한 번에 한 사람만 쓰므로 충분하다)
@@ -1501,7 +1500,8 @@ export async function buyTicket(uid, soccer){
         patch.tk = g.tk + 1; patch.at = g.at; patch.ffa = g.ffa; patch.day = g.day;
       }
       tx.set(ref, patch, { merge: true });
-      return { ok: true, cost: TICKET_COST, total: coin - TICKET_COST };
+      // 일반 티켓이면 산 뒤 장수도 준다 — 앱이 10장이면 [구매] 를 끈다
+      return { ok: true, cost: TICKET_COST, total: coin - TICKET_COST, ...(soccer ? {} : { tk: patch.tk }) };
     });
   } catch (e){
     fail('warn', 'buy', '코인 구매 실패 (티켓)', e, `계정 ${uid}`);
@@ -1513,13 +1513,6 @@ export async function buyTicket(uid, soccer){
 // 경험치는 판이 끝날 때 **더하기로만** 쓴다(읽기 없음 — `writeResults`). 그래서 그 자리에서는 레벨이 올랐는지 모른다.
 // 앱이 "올랐다" 고 보면(판 전 경험치 + 받은 것, 또는 퀘스트 읽기) 여기로 와서 **서버가 자기 값으로** 판정해 준다.
 // `lvGot` = 보상을 받은 마지막 레벨(처음 1). 그 위로 지금 레벨까지 **한 번에 전부** 준다 — 몇 번을 불러도 한 번만 나간다
-/** 아직 안 가진 코인 스킨·아레나 하나 — 정해진 순서(총 → 칼 → 아레나, 번호 순)로 첫 번째. 없으면 null */
-function freeSkinOf(own){
-  const has = (k, id) => Array.isArray(own[k]) && own[k].map(x => x | 0).includes(id);
-  for (const k of ['gun', 'melee']) for (const it of COIN_SKINS[k] || []) if (!has(k, it.id)) return { kind: k, id: it.id };
-  for (const it of COIN_ARENAS.melee || []) if (!has('arena', it.id)) return { kind: 'arena', id: it.id };
-  return null;
-}
 export async function claimLevel(uid){
   if (!isOn() || !uid) return { ok: false, why: 'bad' };
   try {
@@ -1531,18 +1524,11 @@ export async function claimLevel(uid){
       const lv = levelOf(xp).lv;
       const from = Math.max(1, v.lvGot | 0);
       if (lv <= from) return { ok: false, why: 'none', xp, lv, lvGot: from };
+      // [stated] 코인과 티켓만 (스킨은 안 준다)
       let coin = 0, tk = 0;
-      const skins = [];
-      const own = { ...(v.own && typeof v.own === 'object' ? v.own : {}) };
       for (let L = from + 1; L <= lv; L++){
         const r = levelReward(L);
         coin += r.coin; tk += r.tk;
-        if (r.skin){
-          const f = freeSkinOf(own);
-          // [stated] 다 가졌으면 코인 5,000
-          if (f){ own[f.kind] = [...(Array.isArray(own[f.kind]) ? own[f.kind] : []), f.id].sort((a, b) => a - b); skins.push(f); }
-          else coin += LV_SKIN_COIN;
-        }
       }
       const now = Date.now();
       const coinNow = (v.coin | 0) + coin;
@@ -1555,10 +1541,8 @@ export async function claimLevel(uid){
         tkGot = to - g.tk;
         Object.assign(patch, { tk: to, at: g.at, ffa: g.ffa, day: g.day });
       }
-      if (skins.length) patch.own = own;
       tx.set(ref, patch, { merge: true });
-      return { ok: true, from, to: lv, coin, tk, tkGot, skins, total: coinNow, xp, lvGot: lv,
-               own: skins.length ? own : undefined,
+      return { ok: true, from, to: lv, coin, tk, tkGot, total: coinNow, xp, lvGot: lv,
                ...(tk ? { tix: { tk: patch.tk, at: patch.at, ffa: patch.ffa, day: patch.day } } : {}) };
     });
   } catch (e){

@@ -10,7 +10,6 @@
 import { levelOf } from './level.js';
 import { claimLevelNow, claimAttendNow, setCoin } from './questclient.js';
 import { syncTickets } from './tickets.js';
-import { setOwned } from './tryskin.js';
 
 // 켜자마자 위쪽 바에 레벨이 보이게 **마지막으로 받은 값을 폰에 적어 둔다** (코인과 같은 방식).
 // 로그아웃·계정 삭제 때 지운다 (`firebase.js` `ACCOUNT_KEYS` · `account.js` `ACCOUNT_LOCAL`)
@@ -87,8 +86,7 @@ export function checkLevelUp(){
     if (r && r.ok && typeof r.to === 'number'){
       if (typeof r.total === 'number') setCoin(r.total);
       if (r.tix && typeof r.tix.tk === 'number') syncTickets(r.tix);
-      if (r.own && typeof r.own === 'object'){ try { setOwned(r.own); } catch { /* 무시 */ } }
-      queue.push({ from: r.from | 0, to: r.to | 0, coin: r.coin | 0, tk: r.tk | 0, tkGot: r.tkGot | 0, skins: Array.isArray(r.skins) ? r.skins : [] });
+      queue.push({ from: r.from | 0, to: r.to | 0, coin: r.coin | 0, tk: r.tk | 0, tkGot: r.tkGot | 0 });
       for (const f of upWatchers) { try { f(); } catch { /* 무시 */ } }
     } else if (!(r && r.why === 'none')){ failAt = Date.now(); busy = null; return r; }
     busy = null;

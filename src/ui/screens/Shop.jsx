@@ -19,7 +19,8 @@ import { DEBUG_TRY_SKIN, tryOf, setTry } from '../../state/tryskin.js';
 import { coinSkinsOf, coinArenasOf } from '../../game/skins.js';
 import { buySkin, buyTicket, refreshCoin, coinNow, onCoin, noadsNow, onNoads } from '../../state/questclient.js';
 import { buyCash, payInit, priceOf, priceNumOf, payState, onPay } from '../../state/pay.js';
-import { SKIN_COST, SKIN_FIRST_OFF, TICKET_COST, BUY_TK_MAX, BUY_SOC_MAX } from '../../state/quests.js';
+import { SKIN_COST, SKIN_FIRST_OFF, TICKET_COST, BUY_TK_MAX, BUY_SOC_MAX, TICKET_HOLD } from '../../state/quests.js';
+import { ticketsLeft } from '../../state/tickets.js';
 import { SOCCER_SKINS, SOCCER_SET, PREV_IMG, PREV_FW, PREV_FH, PREV_COLS, PREV_ROWS_N,
   PREV_LINES, GUN_SKINS, GUN_SET, GUN_PREV_IMG, GUN_PREV_FW, GUN_PREV_FH, GUN_PREV_COLS,
   GUN_PREV_ROWS_N, GUN_PREV_LINES, MELEE_SKINS, MELEE_SET, MELEE_ARENAS, ARENA_SET, NOADS, TICKET_PACKS, MEL_PREV_IMG, MEL_PREV_FW,
@@ -282,16 +283,18 @@ export default function Shop({ onBack }){
   /** 오늘 더 살 수 있는 장수 */
   const tkLeft = soc => Math.max(0,
     (soc ? BUY_SOC_MAX : BUY_TK_MAX) - ((buy && (soc ? buy.soc : buy.tk)) | 0));
+  // [stated] 일반 티켓은 **들고 있는 최대 10장** (2026-12-06). [stated] "티켓은 10장까지" 같은 **문구는 안 띄운다** —
+  // 10장이면 [구매] 를 끈다(기기 값, 또는 서버가 '꽉 참'·산 뒤 장수로 알려 준 것)
+  const [tkFull, setTkFull] = useState(false);
   const takeTicket = async soc => {
     if (busy) return;
     setBusy(true); setNote('');
     const r = await buyTicket(soc);
-    // [stated] 꽉 차 있어도 **얹어서** 산다 — 다만 일반 티켓은 **들고 있는 최대 10장** (2026-12-06, `full`).
     // 그 밖에 막는 것은 하루 상한(`capped`)과 코인 부족(`poor`)
-    setNote(t(r && r.ok ? 'shop.bought'
+    if (!soc && r && (r.why === 'full' || (r.ok && r.tk >= TICKET_HOLD))) setTkFull(true);
+    setNote(r && r.why === 'full' ? '' : t(r && r.ok ? 'shop.bought'
       : (r && r.why === 'poor' ? 'shop.poor'
-      : (r && r.why === 'capped' ? 'shop.capped'
-      : (r && r.why === 'full' ? 'shop.tkFull' : 'q.fail')))));
+      : (r && r.why === 'capped' ? 'shop.capped' : 'q.fail'))));
     apply(await refreshCoin());
     setBusy(false);
   };
@@ -532,7 +535,7 @@ export default function Shop({ onBack }){
               <span className="nm">{t(key)}</span>
               <span className="pr">{t('shop.coinPrice', { p: TICKET_COST.toLocaleString() })}</span>
             </span>
-            <button className="shop-btn buy" disabled={busy || tkLeft(soc) <= 0}
+            <button className="shop-btn buy" disabled={busy || tkLeft(soc) <= 0 || (!soc && (tkFull || ticketsLeft() >= TICKET_HOLD))}
                     onClick={() => takeTicket(soc)}>{t('shop.coinBuy')}</button>
           </div>
         ))}

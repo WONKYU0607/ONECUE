@@ -5,7 +5,7 @@
 // 열면 지금 레벨 줄이 보이게 굴려 둔다
 import { useState, useEffect, useRef } from 'react';
 import { levelNow, onLevel } from '../../state/levelclient.js';
-import { levelReward, XP_WIN, XP_LOSE, XP_QUEST, LV_SKIN_COIN } from '../../state/level.js';
+import { levelReward, XP_WIN, XP_LOSE, XP_QUEST } from '../../state/level.js';
 import { fetchQuest } from '../../state/questclient.js';
 import { setInnerBack, releaseInnerBack } from '../../state/back.js';
 import { t } from '../../i18n/index.js';
@@ -15,7 +15,6 @@ const NO_INNER = () => false;
 export function rewardBits(r){
   const out = [t('lv.coin', { n: r.coin.toLocaleString() })];
   if (r.tk) out.push(t('lv.tk', { n: r.tk }));
-  if (r.skin) out.push(t('lv.skin'));
   return out;
 }
 
@@ -41,7 +40,7 @@ export default function Levels({ onBack }){
     const got = L <= lv.lvGot && L <= lv.lv;
     const next = L === lv.lv + 1;
     rows.push(
-      <div key={L} className={'lv-row' + (got ? ' got' : '') + (next ? ' next' : '') + (r.tk || r.skin || r.coin > 300 ? ' hi' : '')}
+      <div key={L} className={'lv-row' + (got ? ' got' : '') + (next ? ' next' : '') + (r.tk || r.coin > 300 ? ' hi' : '')}
            data-lv={L}>
         <span className="lv-no">{t('lv.short', { n: L })}</span>
         <span className="lv-what">{rewardBits(r).join(' · ')}</span>
@@ -65,7 +64,6 @@ export default function Levels({ onBack }){
         </div>
         <p className="hint lv-how">{t('lv.how', { w: XP_WIN, l: XP_LOSE, q: XP_QUEST })}</p>
         <div className="lv-list" ref={listRef}>{rows}</div>
-        <p className="hint lv-how">{t('lv.skinNote', { n: LV_SKIN_COIN.toLocaleString() })}</p>
       </div>
     </div>
   );

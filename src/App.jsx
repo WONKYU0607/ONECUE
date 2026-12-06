@@ -6,10 +6,10 @@ import Login from './ui/screens/Login.jsx';
 import Friends from './ui/screens/Friends.jsx';
 import Quests from './ui/screens/Quests.jsx';
 import Mailbox from './ui/screens/Mailbox.jsx';
-import Attend from './ui/screens/Attend.jsx';
+import AttendPop from './ui/AttendPop.jsx';
 import Levels from './ui/screens/Levels.jsx';
 import LevelUp from './ui/LevelUp.jsx';
-import { matchXpIn } from './state/levelclient.js';
+import { matchXpIn, attNow, onLevel } from './state/levelclient.js';
 import Shop from './ui/screens/Shop.jsx';
 import Costume from './ui/screens/Costume.jsx';
 import QuickMatch from './ui/screens/QuickMatch.jsx';
@@ -56,7 +56,7 @@ export default function App(){
   // 각자 구독하게 하면 빠뜨리는 곳이 생긴다
   const [, bumpLang] = useState(0);
   useEffect(() => onLangChange(() => bumpLang(v => v + 1)), []);
-  const [screen, setScreen] = useState('splash');   // splash|login|home|practice|pvp|room|game|result|ranks|friends|quests|mail|shop|costume|attend|levels
+  const [screen, setScreen] = useState('splash');   // splash|login|home|practice|pvp|room|game|result|ranks|friends|quests|mail|shop|costume|levels
   const screenNow = useRef(screen);                 // 한 번만 거는 소켓 알림 처리가 지금 화면을 보려고
   screenNow.current = screen;
   const [rankKind, setRankKind] = useState('gun');  // 순위표에서 먼저 볼 종목
@@ -128,6 +128,17 @@ export default function App(){
   const [askTuto, setAskTuto] = useState(false);   // 튜토리얼을 시작하시겠습니까?
   const [askRoom, setAskRoom] = useState(false);   // [stated] 방을 나가시겠습니까?
   const [exitHint, setExitHint] = useState(false); // 홈에서 "한 번 더" 안내
+  // [stated] **월 출석 창** (2026-12-06) — 홈 달력 칸으로 열고, **앱을 켜고 홈에 오면 오늘 출석을 안 했을 때 자동으로 맨 먼저** 뜬다.
+  // 자동으로는 하루 한 번만(닫으면 그날은 다시 안 띄운다 — 달력 칸으로 열 수 있다).
+  // 튜토리얼 질문·빠른 매칭·다른 창이 떠 있으면 그게 끝난 뒤에. 출석 값을 서버에게 받은 뒤에야 안다(못 받았으면 안 띄운다)
+  const [attOpen, setAttOpen] = useState(false);
+  const attAutoDay = useRef('');
+  const [attTick, setAttTick] = useState(0);
+  useEffect(() => onLevel(() => setAttTick(n => n + 1)), []);
+  useEffect(() => {
+    const id = setInterval(() => setAttTick(n => n + 1), 60000);   // 켜 둔 채 날이 바뀌어도(한국 아침 9시)
+    return () => clearInterval(id);
+  }, []);
 
 
   useEffect(() => {
@@ -267,7 +278,7 @@ export default function App(){
       // [stated] 출석·레벨 보상 화면도 (2026-12-06) — 목록에 없으면 뒤로가기가 아무 일도 안 한다
       if (screen === 'result' || screen === 'ranks' || screen === 'friends'
           || screen === 'shop' || screen === 'costume' || screen === 'quests' || screen === 'mail'
-          || screen === 'attend' || screen === 'levels'){
+          || screen === 'levels'){
         goHome(); return true;
       }
       // [stated] 홈에서도 **종료 확인 창**이 떠야 한다.
@@ -285,6 +296,23 @@ export default function App(){
       return true;
     });
   }, [screen, showSettings, askQuit, askExit, askRoom, kickedNote, askTuto, goHome, search, cancelSearch, qSearch]);
+
+  // [stated] 출석 창 자동으로 띄우기 — 홈에서, 아무것도 안 떠 있을 때, 오늘 출석 전이면 하루 한 번
+  useEffect(() => {
+    if (attOpen || screen !== 'home' || search || askTuto || askExit || askRoom || kickedNote || showSettings) return;
+    // 검사(개발 서버 `?e2e=1`)는 이 창이 홈 버튼을 가려 다른 검사가 깨진다 — 출석 검사만 켠다(`duel.e2e.att`)
+    if (import.meta.env.DEV && new URLSearchParams(location.search).get('e2e') === '1'){
+      try { if (localStorage.getItem('duel.e2e.att') !== '1') return; } catch { return; }
+    }
+    const a = attNow();
+    if (!a || a.done) return;
+    const day = new Date().toISOString().slice(0, 10);
+    if (attAutoDay.current === day) return;
+    attAutoDay.current = day;
+    setAttOpen(true);
+  }, [screen, search, askTuto, askExit, askRoom, kickedNote, showSettings, attOpen, attTick]);
+  // 홈을 떠나면(빠른 매칭이 잡혀 게임으로 등) 창은 닫힌 것으로 — 돌아와 다시 열리지 않게
+  useEffect(() => { if (screen !== 'home') setAttOpen(false); }, [screen]);
   const beginPvp  = useCallback(opt => {
     disconnect();
     // kind는 게임 종류(pvp/ai), mode는 접속 방식(queue/create/join).
@@ -520,7 +548,7 @@ export default function App(){
                                      onFriends={() => setScreen('friends')}
                                      onQuests={() => setScreen('quests')}
                                      onMail={() => setScreen('mail')}
-                                     onAttend={() => setScreen('attend')}
+                                     onAttend={() => setAttOpen(true)}
                                      onLevels={() => setScreen('levels')}
                                      onShop={() => setScreen('shop')}
                                      onCostume={() => setScreen('costume')} />}
@@ -528,7 +556,6 @@ export default function App(){
       {screen === 'friends'  && <Friends onBack={goHome} />}
       {screen === 'quests'   && <Quests onBack={qSearch ? () => setScreen('home') : goHome} search={qSearch ? search : null} />}
       {screen === 'mail'     && <Mailbox onBack={goHome} />}
-      {screen === 'attend'   && <Attend onBack={goHome} />}
       {screen === 'levels'   && <Levels onBack={goHome} />}
       {screen === 'shop'     && <Shop onBack={goHome} />}
       {screen === 'costume'  && <Costume onBack={goHome} />}
@@ -636,7 +663,10 @@ export default function App(){
                            onStay={() => setAskQuit(false)} />}
       {exitHint && <p className="exit-hint">{t('quit.again')}</p>}
       {/* [stated] 레벨업 창 — 어느 화면 위에든. 게임 중·첫 화면·빠른 매칭이 잡힌 동안(VS 화면)은 기다린다 */}
-      <LevelUp hold={screen === 'game' || screen === 'splash' || screen === 'login' || !!(search && FOUND.has(search.stage))} />
+      {/* [stated] 출석 창 — 홈 위에만. 레벨업 창은 출석 창이 닫힌 뒤에 */}
+      {attOpen && screen === 'home' && <AttendPop onClose={() => setAttOpen(false)} />}
+      <LevelUp hold={screen === 'game' || screen === 'splash' || screen === 'login' || !!(search && FOUND.has(search.stage))
+                     || (attOpen && screen === 'home')} />
     </>
   );
 }
