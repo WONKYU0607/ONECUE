@@ -94,6 +94,13 @@ for (let i = 0; i < P; i++){
   data.set('players/u' + String(i).padStart(5, '0'), doc);
 }
 data.set('players/nofield', { nick: '점수없음' });            // 아직 한 판도 안 한 사람
+// 레벨 검사용 — **틀리면 반드시 레벨이 달라지는 경계**로 고른다:
+//  u00007 은 20레벨 10 앞(판 결과 +30 이면 20레벨), u00050(봇)은 순위표 안에 들게 점수를 올린다
+const { xpAt } = await import('../src/state/level.js');
+data.get('players/u00007').xp = xpAt(20) - 10;
+data.get('players/u00050').score.gun = 2996;
+// 봇 레벨은 검사가 따로 계산한다(앱 함수를 그대로 쓰면 그 함수가 틀려도 같이 틀린다)
+const botXp = r => ['gun', 'melee', 'soccer'].reduce((a, k) => a + (r[k] ? r[k].w * 30 + (r[k].l + r[k].d) * 15 : 0), 0);
 const brute = (k, s) => [...data.values()].filter(v => v.score && typeof v.score[k] === 'number' && v.score[k] > s).length;
 const myScore = (uid, k) => ((data.get('players/' + uid) || {}).score || {})[k] | 0;
 const uids = ['u00000', 'u00007', 'u01234', 'u02499', 'nofield'];
@@ -161,6 +168,8 @@ console.log('다른 곳에서 바뀐 점수는 그 사람이 등수를 볼 때 �
 
 console.log('순위표 30명 — 읽기 0번, 세기 쿼리로 만든 것과 같다');
 {
+  // 봇 u00050 이 한 판 이긴다 — 전적 675 → 705 경험치(5 → 6레벨). 이 문서는 다시 안 읽으므로 **판 결과만으로** 색인이 맞아야 한다
+  assert(await S.writeResults([{ uid: 'u00050', kind: 'gun', score: 2996, streak: 1, result: 'win', bot: true }]), '  봇 판 결과를 썼다');
   const r0 = n.read;
   await S.buildRanks('gun');
   const mem = S.rankListOf('gun');
@@ -172,7 +181,9 @@ console.log('순위표 30명 — 읽기 0번, 세기 쿼리로 만든 것과 같
   // 레벨이 다 1 이면 위 비교가 레벨을 못 본다 — 여러 값이 섞여 있는지, 봇·판 결과(u00007 +30)가 들어 있는지
   assert(new Set(mem.map(x => x.lv)).size >= 3, `  레벨이 여러 값이다 (${[...new Set(mem.map(x => x.lv))].join(',')})`);
   const r7 = mem.find(x => x.nick === 'n7');
-  assert(r7 && r7.lv === levelOf((7 * 7919) % 30000 + 30).lv, `  판 결과 경험치(+30)가 색인에 들어갔다 (n7 Lv.${r7 && r7.lv})`);
+  assert(r7 && r7.lv === 20, `  판 결과 경험치(+30)가 저장·색인에 들어가 20레벨 (n7 Lv.${r7 && r7.lv})`);
+  const r50 = mem.find(x => x.nick === 'n50'), rec50 = data.get('players/u00050').record;
+  assert(r50 && r50.lv === levelOf(botXp(rec50)).lv && botXp(rec50) === 705 && r50.lv === 6, `  봇은 전적으로 레벨 — 방금 이긴 판까지 (n50 Lv.${r50 && r50.lv}, ${botXp(rec50)})`);
   assert(JSON.stringify(data.get('ranks/gun').list) === JSON.stringify(mem), '  ranks/gun 문서에도 같은 목록 (앱이 서버 없이 읽는 것)');
   // 축구: 칸 없는 사람은 빠진다
   await S.buildRanks('soccer');

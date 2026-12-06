@@ -205,6 +205,21 @@ console.log('월 출석 — n번째 출석이 n번째 칸, 코인만');
   back();
 }
 
+console.log('출석 날짜는 퀘스트와 같은 열쇠(UTC) — 한국 날짜가 먼저 바뀌는 밤(UTC 15~24시)에도');
+{
+  const u = 'att3';
+  S.fakePut(u, { coin: 0 });
+  at('2026-12-02T16:00:00Z');                   // 한국은 이미 3일 새벽 1시 — 그래도 2일 몫이다
+  const a = await S.claimAttend(u);
+  assert(a.ok && a.att.last === '2026-12-02', `  2일 출석으로 적힌다 (${a.att.last})`);
+  const r = await S.readQuest(u);
+  assert(r.att.done && (await S.claimAttend(u)).why === 'done', '  같은 밤에 또 누르면 이미 했다');
+  at('2026-12-03T00:30:00Z');                   // 한국 3일 아침 9시 30분 — 새 날
+  const b = await S.claimAttend(u);
+  assert(b.ok && b.att.n === 2, '  아침 9시가 지나면 다음 칸');
+  back();
+}
+
 console.log('출석 광고 — 그날 보상 한 번 더, 하루 한 번, 티켓 광고와 따로');
 {
   const u = 'att2';

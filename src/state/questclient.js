@@ -308,8 +308,10 @@ const RETRY_GAP_MS = 30000;
 const PKEY = 'duel.playpend.v1';
 const PEND_SAVE_MS = 10000, PEND_MAX = 300;
 let pendSaved = -1, pendSavedAt = 0;
+// 보내는 중이라 아직 답을 못 받은 초 — 폰에 적을 때 같이 적는다 (보내는 사이 앱이 꺼져도 남게)
+let inflight = 0;
 function savePend(){
-  const sec = pending, day = keyOf('d', Date.now());
+  const sec = pending + inflight, day = keyOf('d', Date.now());
   if (sec === pendSaved) return;
   pendSaved = sec; pendSavedAt = Date.now();
   myUid().then(uid => {
@@ -354,15 +356,20 @@ function tick(){
 export function flush(){
   const sec = pending; pending = 0;
   if (sec <= 0) return Promise.resolve();
-  savePend();                        // 보내는 중 — 폰에 적은 몫은 지운다(실패하면 아래에서 다시 적는다)
+  // [stated] **폰에 적은 몫은 서버가 답한 뒤에 지운다** (2026-12-06). 예전엔 보내기 **전에** 지워서,
+  // 화면을 내리자마자(그때 보낸다) 앱이 꺼지면 그 몫이 사라졌다 — 실패하면 다시 적는 코드가 돌 틈이 없었다.
+  // 답을 못 받고 꺼져 다음에 다시 보내도 서버는 실제로 흐른 시간까지만 인정해 두 번 안 쌓인다
+  inflight += sec;
   sentSec += sec;                    // 다시 받아 올 때까지 화면·빨간 점은 이만큼 얹어 본다
   // [stated] **서버에 못 닿았으면 그 초를 버리지 않고 다시 들고 있는다** (2026-12-04).
   // 예전엔 보내기 전에 0 으로 비워서, 서버가 자거나 망이 끊긴 순간 보낸 몫이 그대로 사라졌다.
   // 서버가 **답을 했으면**(인정 0초여도) 다시 안 보낸다 — 하루 한도가 찬 것 같은 정상 거절을 30초마다 되풀이하지 않게.
   // 답이 끊긴 채 서버가 이미 적었을 수도 있지만, 서버는 **실제로 흐른 시간**까지만 인정하므로 두 번 쌓이지 않는다
   return ask({ act: 'time', sec: String(sec) }).then(r => {
-    if (r && r.net){ pending += sec; sentSec = Math.max(0, sentSec - sec); retryAt = Date.now() + RETRY_GAP_MS; savePend(); }
-  }).catch(() => {});
+    inflight = Math.max(0, inflight - sec);
+    if (r && r.net){ pending += sec; sentSec = Math.max(0, sentSec - sec); retryAt = Date.now() + RETRY_GAP_MS; }
+    savePend();                      // 서버가 답했으면 그 몫은 빠지고, 못 닿았으면 되돌린 몫으로 적는다
+  }).catch(() => { inflight = Math.max(0, inflight - sec); pending += sec; sentSec = Math.max(0, sentSec - sec); savePend(); });
 }
 
 /** 앱이 켜질 때 한 번 부른다 */
@@ -384,4 +391,4 @@ export const playedSec = () => acc;
 /** **아직 서버에 안 보낸 초.** 퀘스트 화면이 이걸 더해서 초 단위로 올려 보여준다 —
  *  서버에는 1분마다 몰아 보내므로 이게 없으면 1분 동안 숫자가 멈춰 있다 */
 export const pendingSec = () => pending;
-export function __resetClock(){ acc = 0; pending = 0; sentSec = 0; }
+export function __resetClock(){ acc = 0; pending = 0; sentSec = 0; inflight = 0; }

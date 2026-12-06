@@ -103,8 +103,10 @@ try {
 
   console.log('홈에 퀘스트·우편함 칸이 있다');
   // [stated] 퀘스트·우편함·코스튬이 **한 줄에 셋**, 코인 잔액은 **상단바 티켓 옆**
-  assert(await A.evaluate(() => document.querySelectorAll('.home-row .cost-entry').length === 3),
-    '  퀘스트·우편함·코스튬 세 칸이 한 줄에 있다');
+  // [stated] 2026-12-06 부터 맨 끝에 그림만 있는 달력(출석) 칸이 붙는다
+  assert(await A.evaluate(() => document.querySelectorAll('.home-row .cost-entry:not(.att-btn)').length === 3
+    && document.querySelectorAll('.home-row .cost-entry.att-btn').length === 1),
+    '  퀘스트·우편함·코스튬 세 칸 + 달력 칸이 한 줄에 있다');
   assert(await A.evaluate(() => !!document.querySelector('.pbar .pcoin')),
     '  코인이 상단바 티켓 옆에 있다');
   assert(await A.evaluate(() => /퀘스트/.test(document.body.innerText)), '  퀘스트 버튼');
