@@ -113,7 +113,7 @@ export function attNow(now = Date.now()){
 /** 오늘 출석을 안 했다 — 홈 [출석] 의 빨간 점. 모르면(서버를 못 봤으면) 안 켠다 */
 export const attDot = () => { const a = attNow(); return !!a && !a.done; };
 
-/** 출석하기 — 돌려받은 값으로 사본·코인을 맞춘다 */
+/** 오늘 출석 받기 (출석 창이 뜨면 알아서 부른다) — 돌려받은 값으로 사본·코인을 맞춘다 */
 export async function claimAttend(){
   const r = await claimAttendNow();
   // 옛 서버는 `att` 를 몰라 그냥 읽기로 답한다 — 출석 값이 없으면 받은 것이 아니다

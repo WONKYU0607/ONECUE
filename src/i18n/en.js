@@ -465,7 +465,7 @@ export default {
   'att.title': 'Daily Check-in',
   'att.count': 'Checked in {n} times this month',
   'att.rule': 'Each check-in fills the next box, even if you miss days. Starts over on the 1st of each month',
-  'att.take': 'Check in',
+  'att.fail': "Couldn't check in. Open this again to retry",
   'att.done': 'Checked in today',
   'att.ad': 'Watch an ad for {c} more coins',
   'att.adFree': 'Claim {c} more coins',

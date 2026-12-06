@@ -198,7 +198,7 @@ try {
       window.__att0 = null;
       const grab = () => {
         const pop = document.querySelector('.gpop.att-pop'); if (!pop || window.__att0) return !!window.__att0;
-        const tk = pop.querySelector('.att-take');
+        const tk = pop.querySelector('.att-ok');
         window.__att0 = { count: pop.querySelector('.att-prog-t')?.textContent || '', cells: pop.querySelectorAll('.att-cell').length,
           next: pop.querySelector('.att-cell.next')?.dataset.n, stamps: pop.querySelectorAll('.att-stamp').length,
           take: tk.disabled, pend: tk.classList.contains('pend'), label: tk.getAttribute('aria-label') || '',
@@ -219,7 +219,7 @@ try {
     const now = new Date(), days = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
     assert(s0 && s0.count === '이번 달 0번 출석' && s0.cells === days && s0.next === '1' && s0.stamps === 0,
       `  처음 (${s0 && s0.count} · ${s0 && s0.cells}칸/${days}일 · 다음 ${s0 && s0.next})`);
-    assert(s0.take && s0.pend && s0.label === '받는 중…' && s0.ad, `  [출석하기] 없이 도는 표시 · 광고는 출석 뒤에 (${s0.label})`);
+    assert(s0.take && s0.pend && s0.label === '받는 중…' && s0.ad, `  누르는 버튼 없이 도는 표시 · 광고는 출석 뒤에 (${s0.label})`);
     assert(s0.big === '7,14,21,28' && s0.pay7 === '1,000', `  큰 칸 ${s0.big} · 7번째 ${s0.pay7}`);
     // [stated] 도장 찍히는 연출 — 새 도장(.new)이 내려와 칸이 눌린다(.stamping), 잠시 뒤 연출 표시는 빠진다
     await p.waitForSelector('.att-cell[data-n="1"].stamping .att-stamp.new', { timeout: 8000 });
@@ -230,7 +230,7 @@ try {
     assert(anim === 'attStampIn/attHit', `  도장이 찍히는 움직임 (${anim})`);
     await p.waitForFunction(() => !document.querySelector('.att-stamp.new'), { timeout: 4000 });
     const s1 = await p.evaluate(() => ({ count: document.querySelector('.att-prog-t').textContent,
-      okTxt: document.querySelector('.att-take.ok')?.textContent || '',
+      okTxt: (() => { const x = document.querySelector('.att-ok'); return x && !x.disabled && !x.classList.contains('pend') ? x.textContent : ''; })(),
       adOn: !document.querySelector('.att-ad').disabled, adTxt: document.querySelector('.att-ad').textContent,
       stamp: !!document.querySelector('.att-cell[data-n="1"] .att-stamp'), coin: document.querySelector('.att-coins').textContent,
       msg: document.querySelector('.att-pop .att-note')?.textContent || '' }));
@@ -355,7 +355,7 @@ try {
     await r.waitForSelector('.gpop.att-pop', { timeout: 15000 }).catch(() => {});
     await wait(1500);
     const v0 = await r.evaluate(() => ({ att: !!document.querySelector('.gpop.att-pop'), lvup: !!document.querySelector('.gpop.lvup'),
-      stamp: !!document.querySelector('.att-cell[data-n="1"] .att-stamp'), ok: document.querySelector('.att-take.ok')?.textContent || '' }));
+      stamp: !!document.querySelector('.att-cell[data-n="1"] .att-stamp'), ok: (() => { const x = document.querySelector('.att-ok'); return x && !x.disabled && !x.classList.contains('pend') ? x.textContent : ''; })() }));
     assert(v0.att && !v0.lvup, `  홈에 오자마자 출석 창, 레벨업 창은 아직 (출석 ${v0.att} · 레벨업 ${v0.lvup})`);
     // 레벨업 보상(1,300)이 이미 들어갔을 수도, 아직일 수도 있다 — 둘 다 출석 +200 이 보이면 된다
     const dA = (await apiA({ act: '__get' })).v || {};
@@ -377,7 +377,7 @@ try {
     await c3.close();
   }
 
-  console.log('알아서 받기가 안 됐을 때만 [출석하기] — 누르면 받는다');
+  console.log('[stated] [출석하기] 버튼은 없다 — 알아서 받기가 안 되면 알리고 [확인], 창을 다시 열면 또 알아서 받는다');
   {
     const UF = U + 'fail';
     const apiF = q2 => fetch(`http://127.0.0.1:${SP}/quest?` + new URLSearchParams({ token: 'e2e-user' + UF, ...q2 })).then(r => r.json());
@@ -390,11 +390,11 @@ try {
       localStorage.setItem('duel.e2e.att', '1');
     } catch { /* 무시 */ } });
     // 첫 출석 요청만 서버가 거절한 것처럼 답한다
-    let failed = 0;
+    let refused = 0;
     await f.setRequestInterception(true);
     f.on('request', rq => {
-      if (!failed && /[?&]act=att(&|$)/.test(rq.url())){
-        failed++;
+      if (!refused && /[?&]act=att(&|$)/.test(rq.url())){
+        refused++;
         rq.respond({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
           body: JSON.stringify({ ok: false, why: 'test' }) });
       } else rq.continue();
@@ -403,17 +403,71 @@ try {
     await f.waitForSelector('.screen.splash.ready', { timeout: 30000 }).catch(() => {});
     await f.click('.screen.splash');
     await f.waitForSelector('.gpop.att-pop', { timeout: 20000 });
-    await f.waitForFunction(() => { const x = document.querySelector('.att-take'); return x && !x.disabled; }, { timeout: 10000 });
-    const w0 = await f.evaluate(() => ({ txt: document.querySelector('.att-take').textContent, pend: document.querySelector('.att-take').classList.contains('pend'),
+    await f.waitForFunction(() => { const x = document.querySelector('.att-ok'); return x && !x.disabled; }, { timeout: 10000 });
+    const w0 = await f.evaluate(() => ({ txt: document.querySelector('.att-ok').textContent, pend: document.querySelector('.att-ok').classList.contains('pend'),
+      btns: [...document.querySelectorAll('.att-pop button')].map(x => x.textContent).join('|'),
       stamps: document.querySelectorAll('.att-stamp').length, msg: document.querySelector('.att-pop .att-note')?.textContent || '' }));
-    assert(failed === 1 && w0.txt === '출석하기' && !w0.pend && w0.stamps === 0 && !!w0.msg,
-      `  못 받았으면 [출석하기] 가 켜진다 (${w0.txt} · ${w0.msg})`);
-    await f.click('.att-take');
+    assert(refused === 1 && w0.txt === '확인' && !w0.pend && w0.stamps === 0 && w0.msg === '출석을 받지 못했어요. 창을 다시 열면 다시 받아요',
+      `  못 받았으면 알리고 [확인] (${w0.txt} · ${w0.msg})`);
+    assert(!/출석하기/.test(w0.btns + await f.evaluate(() => document.body.innerText)), `  어디에도 [출석하기] 가 없다 (${w0.btns})`);
+    await f.click('.att-ok'); await wait(500);
+    assert(await f.evaluate(() => !document.querySelector('.att-pop')), '  [확인] 은 창을 닫는다');
+    // 다시 열면 또 알아서 받는다
+    await f.click('.home-row .cost-entry.a');
     await f.waitForSelector('.att-cell[data-n="1"] .att-stamp', { timeout: 8000 });
-    await f.waitForSelector('.att-take.ok', { timeout: 4000 });
+    await f.waitForFunction(() => { const x = document.querySelector('.att-ok'); return x && !x.disabled && !x.classList.contains('pend'); }, { timeout: 4000 });
     const dF = (await apiF({ act: '__get' })).v || {};
-    assert((dF.att && dF.att.n) === 1 && (dF.coin | 0) === 200, `  누르면 도장 · +200 (${JSON.stringify(dF.att)} · ${dF.coin})`);
+    assert((dF.att && dF.att.n) === 1 && (dF.coin | 0) === 200, `  다시 열자 누르지 않아도 도장 · +200 (${JSON.stringify(dF.att)} · ${dF.coin})`);
     await c4.close();
+  }
+
+  console.log('창을 켜 둔 채 날이 바뀌면(한국 아침 9시) 다음 칸도 알아서 받는다 — 도는 표시에 굳지 않는다');
+  if (new Date().getUTCDate() === 1){
+    console.log('  (오늘이 그 달 1일(UTC)이라 어제가 지난달 — 이 경우는 건너뛴다)');
+  } else {
+    const UD = U + 'day';
+    const apiD = q2 => fetch(`http://127.0.0.1:${SP}/quest?` + new URLSearchParams({ token: 'e2e-user' + UD, ...q2 })).then(r => r.json());
+    const yd = new Date(Date.now() - 86400000).toISOString(), ym = yd.slice(0, 7), yday = yd.slice(0, 10);
+    await apiD({ act: '__put', v: JSON.stringify({ coin: 0 }) });
+    const c5 = await b.createBrowserContext(); const g = await c5.newPage();
+    await g.setViewport({ width: 393, height: 851, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    g.on('pageerror', e => errs.push(e.message.slice(0, 200)));
+    // 앱 시계를 하루 전으로 시작한다. 나중에 `__shift = 0` 으로 오늘이 된다
+    await g.evaluateOnNewDocument(() => { try {
+      localStorage.setItem('duel.lang', 'ko'); localStorage.setItem('duel.settings.v1', JSON.stringify({ tutoDone: true }));
+      window.__shift = -86400000;
+      const R = Date;
+      class D extends R { constructor(...a){ if (a.length) super(...a); else super(R.now() + window.__shift); } static now(){ return R.now() + window.__shift; } }
+      window.Date = D;
+    } catch { /* 무시 */ } });
+    // 서버 시계는 못 옮긴다 — '어제' 받는 첫 출석은 서버에 어제 받은 것으로 적어 두고 그대로 답한다
+    let first = 0;
+    await g.setRequestInterception(true);
+    g.on('request', async rq => {
+      if (!first && /[?&]act=att(&|$)/.test(rq.url())){
+        first++;
+        const att = { m: ym, n: 1, last: yday, ad: false };
+        await apiD({ act: '__put', v: JSON.stringify({ coin: 200, att }) });
+        rq.respond({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
+          body: JSON.stringify({ ok: true, coin: 200, total: 200, att: { ...att, done: true, day: yday } }) });
+      } else rq.continue();
+    });
+    await g.goto(`http://127.0.0.1:${VP}/?e2e=1&u=${UD}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await g.waitForSelector('.screen.splash.ready', { timeout: 30000 }).catch(() => {});
+    await g.click('.screen.splash');
+    await g.waitForSelector('.home-row .cost-entry.a', { timeout: 20000 }); await wait(1500);
+    await g.click('.home-row .cost-entry.a');
+    // 어제(앱 시계) — 창이 뜨자 알아서 첫 칸
+    await g.waitForSelector('.att-cell[data-n="1"] .att-stamp', { timeout: 8000 });
+    await g.waitForFunction(() => { const x = document.querySelector('.att-ok'); return x && !x.disabled && !x.classList.contains('pend'); }, { timeout: 5000 });
+    assert(first === 1 && await g.evaluate(() => document.querySelectorAll('.att-stamp').length) === 1, '  어제 — 창이 뜨자 첫 칸에 도장');
+    // 창을 켜 둔 채 날이 바뀐다 — 창은 30초마다 다시 본다
+    await g.evaluate(() => { window.__shift = 0; });
+    await g.waitForSelector('.att-cell[data-n="2"] .att-stamp', { timeout: 40000 });
+    await g.waitForFunction(() => { const x = document.querySelector('.att-ok'); return x && !x.disabled && !x.classList.contains('pend'); }, { timeout: 5000 });
+    const dD = (await apiD({ act: '__get' })).v || {};
+    assert((dD.att && dD.att.n) === 2 && (dD.coin | 0) === 400, `  같은 창에서 다음 칸도 알아서 · +200 (${JSON.stringify(dD.att)} · ${dD.coin})`);
+    await c5.close();
   }
 
   assert(!errs.length, `  화면 오류 없음 (${errs.join(' | ')})`);
