@@ -4,11 +4,22 @@
 // 여러 레벨이 한꺼번에 올랐으면 한 창에 합쳐서 보여 준다 (서버가 한 번에 준다).
 // [stated] 보상은 **코인과 티켓만** — 스킨은 안 준다
 // 생김새: 뒤에서 도는 빛살 · 육각 레벨 문장 · 보상 칸(코인·티켓) · 금색 [확인]. 하나씩 차례로 나타난다
+// [stated] **이펙트는 무지개로 화려하게** (2026-12-06) — 빛살·후광·문장 테·창 테두리·'레벨 업!' 글자가 무지개로 흐르고,
+// 문장에서 무지개 별가루가 터져 나와 반짝인다
 import { useState, useEffect } from 'react';
 import { onLevelUp, peekLevelUp, popLevelUp } from '../state/levelclient.js';
 import { sfx } from '../game/audio.js';
 import { t } from '../i18n/index.js';
 import useOverlayBack from './useOverlayBack.js';
+
+// 별가루 자리 — 문장 둘레 타원에 고르게 (그릴 때마다 바뀌지 않게 미리 정해 둔다)
+const RAINBOW = ['#ff4d6d', '#ff9f1c', '#ffe14d', '#4dff88', '#3ec8ff', '#7a6bff', '#e15cff'];
+const SPARKS = Array.from({ length: 20 }, (_, i) => {
+  const ang = (i * 18 + (i % 2 ? 8 : -5)) * Math.PI / 180;
+  const rx = [128, 100, 116][i % 3], ry = [60, 48, 54][i % 3];
+  return { x: Math.round(Math.cos(ang) * rx), y: Math.round(Math.sin(ang) * ry),
+           c: RAINBOW[i % RAINBOW.length], d: (0.12 + (i % 4) * 0.05).toFixed(2), s: 10 + (i % 3) * 3 };
+});
 
 export default function LevelUp({ hold }){
   const [cur, setCur] = useState(peekLevelUp());
@@ -25,6 +36,11 @@ export default function LevelUp({ hold }){
         <div className="lvup-stage">
           <i className="lvup-rays" aria-hidden="true" />
           <i className="lvup-glow" aria-hidden="true" />
+          <span className="lvup-sparks" aria-hidden="true">
+            {SPARKS.map((p, i) => (
+              <i key={i} style={{ '--x': p.x + 'px', '--y': p.y + 'px', '--c': p.c, '--d': p.d + 's', '--s': p.s + 'px' }} />
+            ))}
+          </span>
           <div className="lvup-emb">
             <span className="lvup-hex">
               <span className="lvup-hex-in">

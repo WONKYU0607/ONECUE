@@ -1699,27 +1699,60 @@ border:1px solid #f0c86e;background:#141a28;font-family:var(--gf);color:#e8e8f0;
 @keyframes gpopIn{from{transform:scale(.8);opacity:0}to{transform:none;opacity:1}}
 @keyframes gpRise{from{transform:translateY(10px);opacity:0}to{transform:none;opacity:1}}
 
-/* ── 레벨업 ── 뒤에서 도는 빛살 · 육각 문장 · 보상 칸 */
+/* ── 레벨업 ── 뒤에서 도는 빛살 · 육각 문장 · 보상 칸
+   [stated] **이펙트는 무지개로 화려하게** (2026-12-06): 빛살·후광·문장 테·창 테두리·제목이 무지개로 흐르고 별가루가 터진다.
+   색이 흐르는 것은 무지개 판을 **돌려서**(transform) 만든다 — 매 프레임 색을 다시 칠하는 필터 움직임은 폰에서 무겁다 */
+@property --lvA{syntax:'<angle>';inherits:false;initial-value:0deg}
 .lvup-back{z-index:45}
-.gpop.lvup{width:min(300px,100%);padding:4px 16px 16px;text-align:center}
+.gpop.lvup{width:min(300px,100%);padding:4px 16px 16px;text-align:center;border-color:transparent;
+  box-shadow:0 0 0 3px #0a0e16,0 0 26px rgba(160,120,255,.35),0 20px 50px rgba(0,0,0,.75),
+    inset 0 1px 0 rgba(255,255,255,.1),inset 0 0 30px rgba(80,140,220,.08)}
+/* 창 테두리 — 무지개가 둘레를 따라 돈다 */
+.gpop.lvup::after{content:'';position:absolute;inset:0;border-radius:inherit;padding:2px;pointer-events:none;
+  background:conic-gradient(from var(--lvA),#ff4d6d,#ff9f1c,#ffe14d,#4dff88,#3ec8ff,#7a6bff,#e15cff,#ff4d6d);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);
+  animation:lvSpin 3.2s linear infinite}
+@keyframes lvSpin{to{--lvA:360deg}}
 .lvup-stage{position:relative;height:134px;margin:0 -16px;display:flex;align-items:center;justify-content:center}
-.lvup-rays{position:absolute;left:50%;top:50%;width:270px;height:270px;margin:-135px 0 0 -135px;border-radius:50%;
-  pointer-events:none;
-  background:repeating-conic-gradient(from 0deg,rgba(255,214,100,.3) 0deg 7deg,transparent 7deg 22.5deg);
-  -webkit-mask:radial-gradient(circle,#000 16%,transparent 64%);mask:radial-gradient(circle,#000 16%,transparent 64%);
-  animation:lvRays 16s linear infinite}
+/* 빛살 — 살 모양(겉 상자의 가림)은 천천히, 그 안의 무지개 판은 거꾸로 빨리 돌아 살마다 색이 흐른다 */
+.lvup-rays{position:absolute;left:50%;top:50%;width:290px;height:290px;margin:-145px 0 0 -145px;border-radius:50%;
+  pointer-events:none;overflow:hidden;opacity:.62;
+  -webkit-mask:repeating-conic-gradient(#000 0deg 6deg,transparent 6deg 18deg),radial-gradient(circle,#000 14%,transparent 64%);
+  -webkit-mask-composite:source-in;
+  mask:repeating-conic-gradient(#000 0deg 6deg,transparent 6deg 18deg) intersect,radial-gradient(circle,#000 14%,transparent 64%);
+  animation:lvRays 18s linear infinite}
+.lvup-rays::before{content:'';position:absolute;inset:0;border-radius:50%;
+  background:conic-gradient(#ff4d6d,#ff9f1c,#ffe14d,#4dff88,#3ec8ff,#7a6bff,#e15cff,#ff4d6d);
+  animation:lvRays 4s linear infinite reverse}
 @keyframes lvRays{to{transform:rotate(360deg)}}
-.lvup-glow{position:absolute;left:50%;top:50%;width:160px;height:160px;margin:-80px 0 0 -80px;border-radius:50%;
-  pointer-events:none;background:radial-gradient(circle,rgba(255,222,130,.5),rgba(255,180,60,.14) 45%,transparent 70%);
-  animation:lvPulse 2.2s ease-in-out infinite}
-@keyframes lvPulse{50%{transform:scale(1.12);opacity:.7}}
-/* 육각 문장: 바깥 금빛 테 + 안쪽 남색 판. 그림자는 잘리지 않게 겉 상자에 */
-.lvup-emb{position:relative;filter:drop-shadow(0 5px 10px rgba(0,0,0,.65)) drop-shadow(0 0 14px rgba(255,200,80,.35));
+/* 후광 — 흰 빛 + 무지개 고리가 숨 쉬듯 */
+.lvup-glow{position:absolute;left:50%;top:50%;width:170px;height:170px;margin:-85px 0 0 -85px;border-radius:50%;
+  pointer-events:none;
+  background:radial-gradient(circle,rgba(255,255,255,.42),rgba(255,255,255,.08) 42%,transparent 60%),
+    conic-gradient(from 90deg,rgba(255,77,109,.55),rgba(255,159,28,.55),rgba(255,225,77,.55),rgba(77,255,136,.55),
+      rgba(62,200,255,.55),rgba(122,107,255,.55),rgba(225,92,255,.55),rgba(255,77,109,.55));
+  -webkit-mask:radial-gradient(circle,#000 40%,transparent 70%);mask:radial-gradient(circle,#000 40%,transparent 70%);
+  filter:blur(6px);
+  animation:lvPulse 2.2s ease-in-out infinite,lvRays 6s linear infinite}
+@keyframes lvPulse{50%{scale:1.14;opacity:.75}}
+/* 별가루 — 문장에서 터져 나가 그 자리에서 반짝인다 (네 갈래 별) */
+.lvup-sparks{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none}
+.lvup-sparks i{position:absolute;left:0;top:0;width:var(--s);height:var(--s);margin:calc(var(--s) / -2) 0 0 calc(var(--s) / -2);
+  background:radial-gradient(circle,#fff 0 16%,var(--c) 42%);
+  clip-path:polygon(50% 0,60% 40%,100% 50%,60% 60%,50% 100%,40% 60%,0 50%,40% 40%);
+  animation:lvBurst .9s var(--d) cubic-bezier(.15,.85,.3,1) both,lvTwinkle 1.4s calc(var(--d) + .9s) ease-in-out infinite}
+@keyframes lvBurst{from{transform:translate(0,0) rotate(0) scale(.2);opacity:0}
+  25%{opacity:1}to{transform:translate(var(--x),var(--y)) rotate(180deg) scale(1);opacity:1}}
+@keyframes lvTwinkle{50%{opacity:.35;scale:.6}}
+/* 육각 문장: 바깥 무지개 테(돌아간다) + 안쪽 남색 판. 그림자는 잘리지 않게 겉 상자에 */
+.lvup-emb{position:relative;filter:drop-shadow(0 5px 10px rgba(0,0,0,.65)) drop-shadow(0 0 16px rgba(255,255,255,.4));
   animation:lvDrop .6s .06s cubic-bezier(.2,1.5,.4,1) both}
 @keyframes lvDrop{from{transform:translateY(-34px) scale(.5);opacity:0}to{transform:none;opacity:1}}
-.lvup-hex{position:relative;display:block;width:94px;height:106px;padding:4px;box-sizing:border-box;overflow:hidden;
+.lvup-hex{position:relative;display:block;width:94px;height:106px;padding:5px;box-sizing:border-box;overflow:hidden;
   clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
-  background:linear-gradient(160deg,#fff6cf,#ffd34d 28%,#d38f22 60%,#7c500f)}
+  background:conic-gradient(from var(--lvA),#ff4d6d,#ff9f1c,#ffe14d,#4dff88,#3ec8ff,#7a6bff,#e15cff,#ff4d6d);
+  animation:lvSpin 2.4s linear infinite}
 /* 한 번 지나가는 빛 */
 .lvup-hex::after{content:'';position:absolute;top:-20%;bottom:-20%;left:-60%;width:40%;pointer-events:none;
   background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);transform:skewX(-20deg);
@@ -1728,14 +1761,17 @@ border:1px solid #f0c86e;background:#141a28;font-family:var(--gf);color:#e8e8f0;
 .lvup-hex-in{display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;height:100%;
   clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
   background:radial-gradient(circle at 50% 32%,#2d65a8,#16305a 58%,#0b1730)}
-.lvup-lv{font:400 13px/1 var(--gf);color:#ffe39a;letter-spacing:2px}
+.lvup-lv{font:400 13px/1 var(--gf);color:#ffe9b0;letter-spacing:2px}
 .lvup-num{font:400 42px/1 var(--gf);color:#fff;
   text-shadow:0 0 12px rgba(120,200,255,.85),0 2px 0 #08152b}
 .lvup-num.long{font-size:32px}
+/* 제목 — 무지개 글자가 옆으로 흐른다 */
 .lvup-t{margin:0;font:400 30px/1.15 var(--gf);letter-spacing:2px;
-  background:linear-gradient(#fffbe6,#ffe07a 45%,#f0a52a);-webkit-background-clip:text;background-clip:text;color:transparent;
-  filter:drop-shadow(0 2px 0 #6b4a10) drop-shadow(0 0 10px rgba(255,200,80,.45));
-  animation:gpRise .4s .2s ease-out both}
+  background:linear-gradient(90deg,#ff6b81,#ffb13b,#ffe766,#6dff9e,#5fd2ff,#9a8cff,#ee7bff,#ff6b81) 0 0 / 200% 100%;
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 2px 0 #1a1030) drop-shadow(0 0 10px rgba(200,160,255,.5));
+  animation:gpRise .4s .2s ease-out both,lvFlow 2.4s linear infinite}
+@keyframes lvFlow{to{background-position:-200% 0}}
 .lvup-from{margin:5px 0 14px;font:400 13px/1.2 var(--gf);color:#9fb6d4;animation:gpRise .4s .26s ease-out both}
 .lvup-rw{display:flex;justify-content:center;gap:10px;margin:0 0 16px}
 .lvup-card{flex:0 1 116px;min-width:0;display:flex;flex-direction:column;align-items:center;gap:6px;
@@ -1838,5 +1874,7 @@ border:1px solid #f0c86e;background:#141a28;font-family:var(--gf);color:#e8e8f0;
 .sheet-go.att-ad.pend{color:transparent !important}
 .sheet-go.att-ad.pend > *{visibility:hidden}
 @media (prefers-reduced-motion: reduce){
-  .lvup-rays,.lvup-glow,.att-cell.next{animation:none}
+  .lvup-rays,.lvup-rays::before,.lvup-glow,.att-cell.next,.gpop.lvup::after,.lvup-hex{animation:none}
+  .lvup-t{animation:gpRise .4s .2s ease-out both}
+  .lvup-sparks i{animation:lvBurst .9s var(--d) cubic-bezier(.15,.85,.3,1) both}
 }
