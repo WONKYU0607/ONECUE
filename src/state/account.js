@@ -19,7 +19,7 @@ function e2eToken(){
 
 // 계정에 딸린 기기 저장 — 지운 계정의 점수·코인이 다음 계정 화면에 남지 않게
 const ACCOUNT_LOCAL = ['duel.play.v2', 'duel.profile.v1', 'duel.progress.v2', 'duel.tryskin', 'duel.sid',
-                       'duel.coin.v1', 'duel.rank.v1', 'duel.noads'];
+                       'duel.coin.v1', 'duel.rank.v1', 'duel.noads', 'duel.lv.v1'];
 
 /** 돌려주는 값: `{ok:true}` 또는 `{ok:false, reason:'cancel'|'mismatch'|'recent'|'fail'}` */
 export async function deleteAccount(){

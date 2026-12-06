@@ -198,7 +198,8 @@ export async function readPlayers(uids){
       const d = FAKE.get(u) || {};
       out.set(u, { nick: d.nick || '',
         score: { gun: d.gun ?? 1000, melee: d.melee ?? 1000, soccer: d.soccer ?? 0 },
-        streak: { gun: d.sgun | 0, melee: d.smelee | 0, soccer: d.ssoccer | 0 } });
+        streak: { gun: d.sgun | 0, melee: d.smelee | 0, soccer: d.ssoccer | 0 },
+        xp: d.xp | 0, lvGot: d.lvGot | 0 });
     }
     return out;
   }
@@ -218,7 +219,10 @@ export async function readPlayers(uids){
                  soccer: (d && d.score && d.score.soccer) ?? 0 },
         streak: { gun: (d && d.streak && d.streak.gun) | 0,
                   melee: (d && d.streak && d.streak.melee) | 0,
-                  soccer: (d && d.streak && d.streak.soccer) | 0 }
+                  soccer: (d && d.streak && d.streak.soccer) | 0 },
+        // [stated] 판 전 경험치·받은 레벨 — 결과 화면에서 **레벨이 올랐는지** 바로 알려 주려고 (2026-12-06).
+        // 읽기는 그대로다(점수를 읽는 김에 같이)
+        xp: (d && d.xp) | 0, lvGot: (d && d.lvGot) | 0
       });
     });
   } catch (e){
@@ -243,7 +247,7 @@ export async function writeResults(rows){
       d[kind] = Math.max(0, r.score | 0);
       d['s' + kind] = Math.max(0, r.streak | 0);
       d.n = (d.n | 0) + 1;
-      if (!r.bot && !r.noCoin) d.coin = (d.coin | 0) + matchCoin(r.result, r.streak);
+      if (!r.bot && !r.noCoin){ d.coin = (d.coin | 0) + matchCoin(r.result, r.streak); d.xp = (d.xp | 0) + matchXp(r.result); }
       FAKE.set(r.uid, d);
     }
     return true;
@@ -267,13 +271,17 @@ export async function writeResults(rows){
       // 봇은 안 준다 — 쓸 데가 없고 쓰기만 늘어난다.
       // [stated] **중간에 나간 사람도 안 준다** (`noCoin`) — 나가기만 해도 50 을 받았다
       if (!r.bot && !r.noCoin) patch.coin = FieldValue.increment(matchCoin(r.result, r.streak));
+      // [stated] **경험치도 같은 자리에서** (2026-12-06) — 이기면 30, 지거나 비기면 15. 코인과 같은 사람만 받는다.
+      // 더하기로 쓰므로 읽기가 없다. 봇은 `xp` 칸을 안 쓰고 전적으로 레벨을 정한다(`xpOfDoc`)
+      if (!r.bot && !r.noCoin) patch.xp = FieldValue.increment(matchXp(r.result));
       batch.set(db.doc('players/' + r.uid), patch, { merge: true });
     }
     await batch.commit();
     // 선수 색인은 **저장이 성공한 뒤에만** 고친다 — 실패했는데 메모리만 바뀌면 등수가 틀어진다
+    // 경험치: 사람은 받은 만큼, 봇은 전적이 한 판 늘었으니 같은 식으로 (둘 다 `xpOfDoc` 과 같은 값이 된다)
     for (const r of rows){
       const kind = r.kind === 'melee' ? 'melee' : (r.kind === 'soccer' ? 'soccer' : 'gun');
-      ixScore(r.uid, kind, Math.max(0, r.score | 0));
+      ixScore(r.uid, kind, Math.max(0, r.score | 0), r.bot || !r.noCoin ? matchXp(r.result) : 0);
     }
     return true;
   } catch (e){
@@ -321,17 +329,24 @@ function ixOp(uid, fn){
   if (IX.wait) IX.wait.push(fn);
   fn();
 }
-const ixDoc = d => (d ? { nick: String(d.nick || ''), score: { gun: ixNum((d.score || {}).gun), melee: ixNum((d.score || {}).melee), soccer: ixNum((d.score || {}).soccer) } } : null);
+// [stated] **순위표에 레벨도 보인다** (2026-12-06) — 그래서 경험치(`xpOfDoc`: 사람 `xp`, 봇은 전적)도 같이 둔다
+const ixDoc = d => (d ? { nick: String(d.nick || ''), score: { gun: ixNum((d.score || {}).gun), melee: ixNum((d.score || {}).melee), soccer: ixNum((d.score || {}).soccer) },
+                          xp: xpOfDoc(d) } : null);
 /** 문서(전체 또는 이름·점수만)로 바로잡는다 — 문서가 없으면(null) 뺀다 */
 const ixPut = (uid, d) => ixOp(uid, () => ixSet(uid, ixDoc(d)));
 /** 점수 하나만 바뀐 것 (판 결과) — 저장이 **성공한 뒤에만** 부른다 */
-const ixScore = (uid, kind, score) => ixOp(uid, () => {
+const ixScore = (uid, kind, score, xpAdd = 0) => ixOp(uid, () => {
   const o = IX.map.get(uid);
-  ixSet(uid, { nick: o ? o.nick : '', score: { ...(o ? o.score : {}), [kind]: score } });
+  ixSet(uid, { nick: o ? o.nick : '', score: { ...(o ? o.score : {}), [kind]: score }, xp: ((o && o.xp) | 0) + (xpAdd | 0) });
 });
 const ixNick = (uid, nick) => ixOp(uid, () => {
   const o = IX.map.get(uid);
-  ixSet(uid, { nick: String(nick || ''), score: { ...(o ? o.score : {}) } });
+  ixSet(uid, { nick: String(nick || ''), score: { ...(o ? o.score : {}) }, xp: (o && o.xp) | 0 });
+});
+/** 경험치만 바뀐 것 (퀘스트 보상) — 저장이 성공한 뒤에 부른다. 색인에 없는 사람은 그대로 둔다(점수가 없으면 순위표에 안 나온다) */
+const ixXp = (uid, xp) => ixOp(uid, () => {
+  const o = IX.map.get(uid);
+  if (o) ixSet(uid, { ...o, xp: Math.max(0, xp | 0) });
 });
 const ixDrop = uid => ixOp(uid, () => ixSet(uid, null));
 /** **켤 때 한 번** — 모든 선수의 이름·점수를 읽어 색인을 만든다. 실패하면 10분 뒤 다시(그동안은 예전 방식) */
@@ -340,7 +355,8 @@ export function startIndex(){
   IX.on = true; IX.wait = [];
   IX.loading = (async () => {
     const t0 = Date.now();
-    const base = db.collection('players').select('nick', 'score').orderBy(FieldPath.documentId()).limit(IX_PAGE);
+    // 레벨을 보이려고 경험치(`xp`)·봇 표시·전적(봇 레벨)도 같이 읽는다 — 읽기 횟수는 문서 수 그대로다
+    const base = db.collection('players').select('nick', 'score', 'xp', 'bot', 'record').orderBy(FieldPath.documentId()).limit(IX_PAGE);
     let q = base, n = 0;
     const got = new Map();
     for (;;){
@@ -453,7 +469,8 @@ export const __rankMemoClear = () => { meMemo.clear(); countMemo.clear(); };
 
 const pub = (uid, v) => ({
   uid, nick: (v && v.nick) || '',
-  score: (v && v.score) || { gun: 1000, melee: 1000 }
+  score: (v && v.score) || { gun: 1000, melee: 1000 },
+  lv: levelOf(xpOfDoc(v)).lv                 // [stated] 친구 순위표에도 레벨 (2026-12-06)
 });
 
 /** 신청 보내기. 이름으로 찾아서 상대 `reqIn` 과 내 `reqOut` 에 같이 쓴다 */
@@ -641,6 +658,18 @@ function adGrantIn(v, k, now = Date.now(), today = dayKey()){
   const g = grown(v, now);                      // 항목이 없으면 처음 값(가득)으로 본다
   let soc = socOf(v, today);
   const state = () => ({ ...g, soc, ad: adLeftOf({ ad: a }, today) });
+  // [stated] **출석 광고 — 그날 출석 보상을 한 번 더** (하루 한 번, 2026-12-06).
+  // 티켓 광고의 하루 5번과 **따로** 센다 (출석에 하루 한 번이라 저절로 묶인다)
+  if (k === 'att'){
+    const at = attOf(v);
+    const base = { ...state(), total: v.coin | 0, att: at };
+    if (!at.done) return { res: { ok: false, why: 'noAtt', ...base }, patch: null };
+    if (at.ad) return { res: { ok: false, why: 'full', ...base }, patch: null };
+    const coin = attReward(at.n), coinNow = (v.coin | 0) + coin;
+    const att = { m: at.m, n: at.n, last: at.last, ad: true };
+    return { res: { ok: true, kind: k, ...state(), coin, total: coinNow, att: { ...at, ad: true } },
+             patch: { coin: coinNow, att } };
+  }
   if (a.n >= AD_DAY_MAX) return { res: { ok: false, why: 'capped', ...state() }, patch: null };
   const patch = {};
   if (k === 'soc'){
@@ -666,8 +695,10 @@ function adGrantIn(v, k, now = Date.now(), today = dayKey()){
   return { res: { ok: true, kind: k, ...state() }, patch };
 }
 
+/** 광고 보상 종류 — 일반·축구·개인전 티켓, 그리고 출석 한 번 더 */
+const AD_KINDS = ['tk', 'soc', 'ffa', 'att'];
 export async function adReward(uid, kind){
-  const k = ['tk', 'soc', 'ffa'].includes(kind) ? kind : null;
+  const k = AD_KINDS.includes(kind) ? kind : null;
   if (!isOn() || !uid || !k) return { ok: false, why: 'bad' };
   try {
     return await withDoc(uid, async (tx, dbx) => {
@@ -696,7 +727,7 @@ const AD_GOT_KEEP = 12;     // 앱이 물어볼 최근 광고 번호 수
 
 /** AdMob 이 서명해서 알려 온 광고 한 편 보상. `txId` 는 AdMob 거래 번호(같은 알림이 다시 와도 한 번만) */
 export async function adSsvGrant(uid, kind, nonce, txId){
-  const k = ['tk', 'soc', 'ffa'].includes(kind) ? kind : null;
+  const k = AD_KINDS.includes(kind) ? kind : null;
   const n = String(nonce || '').slice(0, 40), t = String(txId || '').slice(0, 120);
   if (!isOn() || !uid || !k || !n || !t) return { ok: false, why: 'bad' };
   try {
@@ -726,7 +757,7 @@ export async function adSsvGrant(uid, kind, nonce, txId){
  * 왔으면 그 결과, 아직이면 `{ ok:false, why:'wait' }`. **광고 제거를 산 사람은 언제나 바로** 준다
  */
 export async function adClaim(uid, kind, nonce, ssv){
-  const k = ['tk', 'soc', 'ffa'].includes(kind) ? kind : null;
+  const k = AD_KINDS.includes(kind) ? kind : null;
   if (!isOn() || !uid || !k) return { ok: false, why: 'bad' };
   if (!ssv) return adReward(uid, k);
   try {
@@ -735,7 +766,7 @@ export async function adClaim(uid, kind, nonce, ssv){
     const n = String(nonce || '').slice(0, 40);
     const got = n && v.adGot && v.adGot[n];
     const now = Date.now(), today = dayKey();
-    const state = { ...grown(v, now), soc: socOf(v, today), ad: adLeftOf(v, today) };
+    const state = { ...grown(v, now), soc: socOf(v, today), ad: adLeftOf(v, today), total: v.coin | 0, att: attOf(v) };
     if (!got) return { ok: false, why: 'wait', ...state };
     return { ok: !!got.ok, why: got.why || undefined, kind: k, ...state };
   } catch (e){
@@ -969,7 +1000,7 @@ export async function seedBots(bots){
       made++;
     });
     if (made) await batch.commit();
-    snaps.forEach((snap, i) => { if (!snap.exists) ixPut(bots[i].uid, { nick: bots[i].nick, score: bots[i].score }); });
+    snaps.forEach((snap, i) => { if (!snap.exists) ixPut(bots[i].uid, { nick: bots[i].nick, score: bots[i].score, bot: true, record: bots[i].record }); });
     console.log(`[store] 봇 계정 ${made}개 새로 만듦 (전체 ${bots.length})`);
     return made;
   } catch (e){
@@ -983,6 +1014,13 @@ export async function seedBots(bots){
 export async function publicOf(uids){
   const list = (uids || []).map(u => String(u || ''));
   const out = list.map(() => null);
+  // **검사 전용** — 가짜 저장소도 레벨을 보여 줄 수 있게 (칸이 평평하다)
+  if (FAKE) return list.map(u => {
+    if (!u) return null;
+    const d = FAKE.get(u) || {};
+    return { nick: d.nick || '', score: { gun: d.gun ?? 1000, melee: d.melee ?? 1000, soccer: d.soccer ?? 0 },
+             streak: {}, record: { gun: null, melee: null, soccer: null }, lv: levelOf(d.xp | 0).lv };
+  });
   if (!db) return out;
   const want = [...new Set(list.filter(Boolean))];
   if (!want.length) return out;
@@ -998,7 +1036,8 @@ export async function publicOf(uids){
         nick: v.nick || '',
         score: v.score || {},
         streak: v.streak || {},
-        record: { gun: rec.gun || null, melee: rec.melee || null, soccer: rec.soccer || null }
+        record: { gun: rec.gun || null, melee: rec.melee || null, soccer: rec.soccer || null },
+        lv: levelOf(xpOfDoc(v)).lv            // [stated] VS 화면에 레벨 (봇은 전적으로)
       };
     });
   } catch (e){
@@ -1063,18 +1102,19 @@ export async function buildRanks(kind = 'gun', top = 30){
         }
         let i = best.length;
         while (i > 0 && (best[i - 1].sc < sc || (best[i - 1].sc === sc && best[i - 1].uid < uid))) i--;
-        best.splice(i, 0, { uid, sc, nick: v.nick });
+        best.splice(i, 0, { uid, sc, nick: v.nick, xp: v.xp | 0 });
         if (best.length > top) best.pop();
       }
       ids = best.map(x => x.uid);
-      list = best.map((x, i) => ({ rank: i + 1, nick: x.nick || '', score: x.sc | 0 }));
+      // [stated] 순위표 줄마다 레벨 (2026-12-06)
+      list = best.map((x, i) => ({ rank: i + 1, nick: x.nick || '', score: x.sc | 0, lv: levelOf(x.xp).lv }));
     } else {
       const q = await db.collection('players')
         .orderBy('score.' + kind, 'desc').limit(top).get();
       ids = q.docs.map(d => d.id);
       list = q.docs.map((d, i) => {
         const v = d.data();
-        return { rank: i + 1, nick: v.nick || '', score: (v.score && v.score[kind]) | 0 };
+        return { rank: i + 1, nick: v.nick || '', score: (v.score && v.score[kind]) | 0, lv: levelOf(xpOfDoc(v)).lv };
       });
     }
     await db.doc('ranks/' + kind).set({ list, at: FieldValue.serverTimestamp() });
@@ -1094,11 +1134,13 @@ export async function buildRanks(kind = 'gun', top = 30){
 // 보안 규칙이 클라 쓰기를 목록(`nick·tk·at·ffa·day·updatedAt`)으로 막고 있어서
 // `coin`·`qd`·`qw`·`qm`·`mail`·`own` 은 클라가 손댈 수 없다 — 규칙은 안 고쳐도 된다.
 import {
-  PAY, PERIODS, questsOf, keyOf, emptyPeriod, doneOf, allDone,
+  PAY, PERIODS, questsOf, keyOf, monthKey, emptyPeriod, doneOf, allDone,
   claimable, bump as qbump, SKIN_COST, SKIN_FIRST_OFF, TICKET_COST,
   BUY_TK_MAX, BUY_SOC_MAX, PLAY_DAY_MAX, countsOf as questCounts, matchCoin, aiStagePay,
-  AD_DAY_MAX, AD_FFA_MAX
+  AD_DAY_MAX, AD_FFA_MAX, TICKET_HOLD
 } from '../src/state/quests.js';
+import { XP_QUEST, matchXp, xpOfDoc, levelOf, levelReward, LV_SKIN_COIN, attReward, ATT_CELLS } from '../src/state/level.js';
+import { COIN_SKINS, COIN_ARENAS } from '../src/game/skins.js';
 
 // **검사 전용** — `E2E_FAKE_STORE=1` 이면 파이어스토어 없이 같은 코드를 돌린다.
 // 트랜잭션 흉내: 문서를 꺼내 주고, 쓰면 합쳐 넣는다 (한 번에 한 사람만 쓰므로 충분하다)
@@ -1200,7 +1242,10 @@ export async function readQuest(uid){
         own: v.own || {},
         noads: !!v.noads,                 // [stated] 광고 제거를 샀는가 — 광고 없이 바로 티켓을 받는다
         aiPaid: Array.isArray(v.aiPaid) ? v.aiPaid : [],
-        buy: v.buy && v.buy.day === dayKey() ? v.buy : { day: dayKey(), tk: 0, soc: 0 }
+        buy: v.buy && v.buy.day === dayKey() ? v.buy : { day: dayKey(), tk: 0, soc: 0 },
+        // [stated] 레벨·월 출석 (2026-12-06) — 레벨은 받은 것(`lvGot`)보다 높으면 앱이 `lvl` 로 받는다
+        xp: Math.max(0, v.xp | 0), lvGot: Math.max(1, v.lvGot | 0),
+        att: attOf(v)
       };
     });
   } catch (e){
@@ -1303,7 +1348,7 @@ export async function addPlayTime(uid, sec){
 export async function claimQuest(uid, p, id = ''){
   if (!isOn() || !uid || !PERIODS.includes(p)) return { ok: false };
   try {
-    return await withDoc(uid, async (tx, dbx) => {
+    const r = await withDoc(uid, async (tx, dbx) => {
       const ref = dbx && dbx.doc('players/' + uid);
       const d = await tx.get(ref);
       const v = d.exists ? d.data() : {};
@@ -1325,13 +1370,18 @@ export async function claimQuest(uid, p, id = ''){
         for (const q of questsOf(p)) if (doneOf(q, cur.v)) got.add(q.id);
         if (allDone(p, cur)) got.add('all');
       }
+      // [stated] **퀘스트 보상 하나에 경험치 20** (2026-12-06) — 이번에 새로 받은 것만 센다
+      const took = [...got].filter(x => !(cur.got || []).includes(x)).length;
       cur.got = [...got];
       const box = [...(Array.isArray(v.mail) ? v.mail : []), ...mail].slice(-MAIL_KEEP);
       const coinNow = (v.coin | 0) + coin;
-      const patch = { coin: coinNow, qd: per.d, qw: per.w, qm: per.m, mail: box };
+      const xpNow = Math.max(0, v.xp | 0) + took * XP_QUEST;
+      const patch = { coin: coinNow, qd: per.d, qw: per.w, qm: per.m, mail: box, xp: xpNow };
       tx.set(ref, patch, whole(patch));
-      return { ok: true, coin, total: coinNow };
+      return { ok: true, coin, total: coinNow, xpAdd: took * XP_QUEST, xp: xpNow, lvGot: Math.max(1, v.lvGot | 0) };
     });
+    if (r && r.ok) ixXp(uid, r.xp);              // 순위표 레벨 (저장이 끝난 뒤에만)
+    return r;
   } catch (e){
     fail('warn', 'claim', '보상 받기 실패 (퀘스트)', e, `계정 ${uid}`);
     return { ok: false, why: 'err' };
@@ -1445,6 +1495,8 @@ export async function buyTicket(uid, soccer){
         patch.soc = socOf(v, today) + 1; patch.socDay = today;
       } else {
         const g = grown(v, now);
+        // [stated] **들고 있는 최대 10장** (2026-12-06) — 10장이면 코인을 안 깎고 막는다
+        if (g.tk >= TICKET_HOLD) return { ok: false, why: 'full', tk: g.tk, hold: TICKET_HOLD };
         // `g.at` 은 5장 이상이면 `now` 다 — 시계는 **기본 5장 밑으로 내려갈 때** 다시 돈다
         patch.tk = g.tk + 1; patch.at = g.at; patch.ffa = g.ffa; patch.day = g.day;
       }
@@ -1453,6 +1505,98 @@ export async function buyTicket(uid, soccer){
     });
   } catch (e){
     fail('warn', 'buy', '코인 구매 실패 (티켓)', e, `계정 ${uid}`);
+    return { ok: false, why: 'err' };
+  }
+}
+
+// ══ [stated] 레벨 보상 (2026-12-06) ══════════════════════════════════
+// 경험치는 판이 끝날 때 **더하기로만** 쓴다(읽기 없음 — `writeResults`). 그래서 그 자리에서는 레벨이 올랐는지 모른다.
+// 앱이 "올랐다" 고 보면(판 전 경험치 + 받은 것, 또는 퀘스트 읽기) 여기로 와서 **서버가 자기 값으로** 판정해 준다.
+// `lvGot` = 보상을 받은 마지막 레벨(처음 1). 그 위로 지금 레벨까지 **한 번에 전부** 준다 — 몇 번을 불러도 한 번만 나간다
+/** 아직 안 가진 코인 스킨·아레나 하나 — 정해진 순서(총 → 칼 → 아레나, 번호 순)로 첫 번째. 없으면 null */
+function freeSkinOf(own){
+  const has = (k, id) => Array.isArray(own[k]) && own[k].map(x => x | 0).includes(id);
+  for (const k of ['gun', 'melee']) for (const it of COIN_SKINS[k] || []) if (!has(k, it.id)) return { kind: k, id: it.id };
+  for (const it of COIN_ARENAS.melee || []) if (!has('arena', it.id)) return { kind: 'arena', id: it.id };
+  return null;
+}
+export async function claimLevel(uid){
+  if (!isOn() || !uid) return { ok: false, why: 'bad' };
+  try {
+    return await withDoc(uid, async (tx, dbx) => {
+      const ref = dbx && dbx.doc('players/' + uid);
+      const d = await tx.get(ref);
+      const v = d.exists ? d.data() : {};
+      const xp = Math.max(0, v.xp | 0);
+      const lv = levelOf(xp).lv;
+      const from = Math.max(1, v.lvGot | 0);
+      if (lv <= from) return { ok: false, why: 'none', xp, lv, lvGot: from };
+      let coin = 0, tk = 0;
+      const skins = [];
+      const own = { ...(v.own && typeof v.own === 'object' ? v.own : {}) };
+      for (let L = from + 1; L <= lv; L++){
+        const r = levelReward(L);
+        coin += r.coin; tk += r.tk;
+        if (r.skin){
+          const f = freeSkinOf(own);
+          // [stated] 다 가졌으면 코인 5,000
+          if (f){ own[f.kind] = [...(Array.isArray(own[f.kind]) ? own[f.kind] : []), f.id].sort((a, b) => a - b); skins.push(f); }
+          else coin += LV_SKIN_COIN;
+        }
+      }
+      const now = Date.now();
+      const coinNow = (v.coin | 0) + coin;
+      const patch = { coin: coinNow, lvGot: lv };
+      let tkGot = 0;
+      if (tk){
+        // [stated] 티켓은 **들고 있는 최대 10장까지만** — 넘치는 몫은 안 들어간다
+        const g = grown(v, now);
+        const to = Math.max(g.tk, Math.min(TICKET_HOLD, g.tk + tk));
+        tkGot = to - g.tk;
+        Object.assign(patch, { tk: to, at: g.at, ffa: g.ffa, day: g.day });
+      }
+      if (skins.length) patch.own = own;
+      tx.set(ref, patch, { merge: true });
+      return { ok: true, from, to: lv, coin, tk, tkGot, skins, total: coinNow, xp, lvGot: lv,
+               own: skins.length ? own : undefined,
+               ...(tk ? { tix: { tk: patch.tk, at: patch.at, ffa: patch.ffa, day: patch.day } } : {}) };
+    });
+  } catch (e){
+    fail('warn', 'level', '레벨 보상 받기 실패 — 앱이 다음에 다시 받는다', e, `계정 ${uid}`);
+    return { ok: false, why: 'err' };
+  }
+}
+
+// ══ [stated] 월 출석 (2026-12-06) ══════════════════════════════════
+// **출석한 횟수로 칸을 채운다** — 이번 달 n번째 출석이 n번째 칸. 날·달은 퀘스트와 같은 열쇠(UTC = 한국 아침 9시).
+// `att` = `{ m: 달, n: 이번 달 출석 수, last: 마지막 출석 날, ad: 그날 광고로 한 번 더 받았나 }` — 서버만 쓴다
+function attOf(v){
+  const m = monthKey(Date.now()), today = dayKey();
+  const a = v && v.att;
+  const ok = !!a && typeof a === 'object' && a.m === m;
+  const n = ok ? Math.max(0, Math.min(ATT_CELLS, a.n | 0)) : 0;
+  const last = ok ? String(a.last || '') : '';
+  return { m, n, last, done: last === today, ad: ok && last === today && !!a.ad, day: today };
+}
+export async function claimAttend(uid){
+  if (!isOn() || !uid) return { ok: false, why: 'bad' };
+  try {
+    return await withDoc(uid, async (tx, dbx) => {
+      const ref = dbx && dbx.doc('players/' + uid);
+      const d = await tx.get(ref);
+      const v = d.exists ? d.data() : {};
+      const a = attOf(v);
+      if (a.done) return { ok: false, why: 'done', att: a, total: v.coin | 0 };
+      if (a.n >= ATT_CELLS) return { ok: false, why: 'full', att: a, total: v.coin | 0 };
+      const n = a.n + 1, coin = attReward(n);
+      const coinNow = (v.coin | 0) + coin;
+      const att = { m: a.m, n, last: a.day, ad: false };
+      const patch = { coin: coinNow, att };
+      tx.set(ref, patch, whole(patch));
+      return { ok: true, coin, total: coinNow, att: { ...att, done: true, day: a.day } };
+    });
+  } catch (e){
+    fail('warn', 'att', '출석 보상 받기 실패', e, `계정 ${uid}`);
     return { ok: false, why: 'err' };
   }
 }

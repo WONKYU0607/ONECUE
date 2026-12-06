@@ -7,6 +7,7 @@ import { scoreOf, ticketsLeft, nextTicketIn, fmtLeft } from '../state/tickets.js
 import { fitBar } from '../state/homeLayout.js';
 import { getSettings, setSetting } from '../state/settings.js';
 import { coinNow, coinKnown, onCoin, refreshCoin } from '../state/questclient.js';
+import { levelNow, onLevel } from '../state/levelclient.js';
 import { playMusic, stopMusic, unlockAudio } from '../game/audio.js';
 import { t } from '../i18n/index.js';
 
@@ -14,7 +15,7 @@ import { t } from '../i18n/index.js';
 //   [캐릭터 이름] [총격전 트로피 점수] [칼전 트로피 점수] [티켓 | 타이머]
 // **틀 안쪽 폭을 그대로 쓴다.** 예전엔 기둥 사이를 21%~78%로 박아 절반만 써서
 // 두 줄로 나눠야 했는데, 실측하니 기둥 사이는 화면의 8%~92%였다
-export default function PlayerBar({ onSettings, onFriends }){
+export default function PlayerBar({ onSettings, onFriends, onLevels }){
   const [, tick] = useState(0);
   const [prof, setProf] = useState(false);
   useEffect(() => {
@@ -30,6 +31,9 @@ export default function PlayerBar({ onSettings, onFriends }){
   // 판이 끝나고 돌아올 때도 다시 받아야 방금 깎인 게 반영된다
   // [stated] **서버가 깨면 다시 받는다.** 예전엔 화면을 켤 때 한 번 두드려 보고 끝이라,
   // 자고 있으면 코인 0 · 티켓 기기값으로 굳은 채 영영 안 고쳐졌다 (순위표는 이미 이 방식이다)
+  // [stated] **레벨·경험치 막대** (2026-12-06) — 프로필 칸 안에. 칸 폭은 그대로(그림 위에 레벨, 칸 밑변에 막대)
+  const [lv, setLv] = useState(levelNow());
+  useEffect(() => onLevel(() => setLv(levelNow())), []);
   const [coin, setCoin] = useState(coinNow());
   const [known, setKnown] = useState(coinKnown());
   useEffect(() => {
@@ -64,6 +68,8 @@ export default function PlayerBar({ onSettings, onFriends }){
           {/* [stated] 코스튬에서 고른 **프로필 캐릭터** (기본 또는 보유 스킨) */}
           <ProfAvatar />
           <span className="prof-name">{getNick()}</span>
+          {lv.known && <span className="plv">{lv.lv}</span>}
+          {lv.known && <span className="pxp"><i style={{ width: (lv.max ? 100 : Math.round(lv.into / Math.max(1, lv.need) * 100)) + '%' }} /></span>}
         </button>
 
         <span className="pcell pscore">
@@ -132,7 +138,7 @@ export default function PlayerBar({ onSettings, onFriends }){
           </svg>
         </button>
       </div>
-      {prof && <ProfileTab onClose={() => setProf(false)} onFriends={onFriends} />}
+      {prof && <ProfileTab onClose={() => setProf(false)} onFriends={onFriends} onLevels={onLevels} />}
     </>
   );
 }

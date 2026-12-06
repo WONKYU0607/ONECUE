@@ -9,6 +9,7 @@ import { PERIODS, questsOf, claimable, keyOf, emptyPeriod, AI_STAGE_MAX } from '
 import { loadView, saveView, viewAt, myUid } from './viewcache.js';
 import { isCleared, modeKey } from './progress.js';
 import { setOwned } from './tryskin.js';
+import { setLevelData } from './levelclient.js';
 
 const HTTP = serverUrl.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
 
@@ -94,6 +95,8 @@ async function readQuestNow(){
     // 퀘스트·우편함 화면이 다음에 열릴 때 먼저 보여 줄 값 (`cachedQuest`)
     myUid().then(u => saveView(u, 'q', { d: r.d, w: r.w, m: r.m, mail: r.mail || [], coin: r.coin | 0 })).catch(() => {});
     if (Array.isArray(r.aiPaid)) setAiPaid(r.aiPaid);
+    // [stated] 레벨·출석 (2026-12-06) — 레벨이 받은 것보다 높으면 여기서 보상을 받으러 간다
+    setLevelData({ xp: r.xp, lvGot: r.lvGot, att: r.att });
     // 받기 전에 보낸 초는 이번 값에 들어 있다 — 그만큼은 더 얹지 않는다
     sentSec = Math.max(0, sentSec - s0);
   } else if (r && r.auth) qdata = null;       // 로그인이 풀렸다 — 남의 점을 켜 두지 않는다
@@ -124,7 +127,10 @@ export async function cachedQuest(){
  *  서버가 그 초를 아직 모르면 "못 받는다" 고 한다 */
 export async function claimQuest(p, id = ''){
   await flush();
-  return ask({ act: 'claim', p, id });
+  const r = await ask({ act: 'claim', p, id });
+  // [stated] 퀘스트 보상 하나에 경험치 20 — 서버가 준 지금 값으로 맞춘다(레벨이 오르면 보상을 받으러 간다)
+  if (r && r.ok && typeof r.xp === 'number') setLevelData({ xp: r.xp, lvGot: r.lvGot });
+  return r;
 }
 // ── [stated] AI 모드 단계 보상 (단계마다 처음 깰 때 한 번) ────────────────
 // 받은 단계는 서버가 쥔다(`aiPaid`). 여기 있는 건 화면(AI 칸의 "보상 받음")용 사본
@@ -167,6 +173,10 @@ export const buySkin = (kind, id) => ask({ act: 'buy', what: 'skin', kind, id: S
  *  하루 횟수·지급은 서버가 판정한다. 돌려받은 값(`tk`·`soc`·`ffa`·`ad`)으로 화면 사본을 맞춘다 */
 // [stated] `n`: 이 광고 한 편의 번호 — 서버는 AdMob 이 이 번호로 알려 온 것만 준다 (2026-11-01)
 export const adTicket = (kind, n = '') => ask({ act: 'ad', kind, ...(n ? { n } : {}) });
+/** [stated] 레벨 보상 받기 — 받을 레벨은 서버가 자기 경험치로 판정한다 (`levelclient.js` 가 부른다) */
+export const claimLevelNow = () => ask({ act: 'lvl' });
+/** [stated] 오늘 출석 (`levelclient.js` 의 `claimAttend` 를 쓸 것) */
+export const claimAttendNow = () => ask({ act: 'att' });
 /** 코인으로 티켓을 산다 */
 export const buyTicket = (soccer = false) =>
   ask({ act: 'buy', what: 'ticket', soccer: soccer ? '1' : '0' });

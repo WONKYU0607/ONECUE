@@ -13,7 +13,7 @@ import Plaque from '../Plaque.jsx';
 import { setInnerBack, releaseInnerBack } from '../../state/back.js';
 import { t } from '../../i18n/index.js';
 
-export default function Home({ onStart, search, joining, onCancelSearch, onAi, onPractice, onSettings, onRanks, onJoin, onFriends, onShop, onCostume, onQuests, onMail }){
+export default function Home({ onStart, search, joining, onCancelSearch, onAi, onPractice, onSettings, onRanks, onJoin, onFriends, onShop, onCostume, onQuests, onMail, onAttend, onLevels }){
   // 하단 뒤로가기. **등록 자리(`setInnerBack`)는 하나뿐**이라 칸마다 따로 등록하면 서로 덮어쓴다.
   // 홈이 한 번 등록하고, 펼쳐진 칸이 있으면 그 칸이 접는다. 없으면 false → App 이 종료 확인을 띄운다
   const backs = useRef({});
@@ -42,14 +42,14 @@ export default function Home({ onStart, search, joining, onCancelSearch, onAi, o
   return (
     <div className="screen home">
 
-      <PlayerBar onSettings={onSettings} onFriends={onFriends} />
+      <PlayerBar onSettings={onSettings} onFriends={onFriends} onLevels={onLevels} />
 
       {/* [stated] 상단바 **바로 밑에** 순위표 두 칸 */}
       <RankCards onOpen={onRanks} />
 
-      {/* [stated] **순위표 밑에 한 줄** — 퀘스트 · 우편함 · 코스튬. 셋이 같은 모습이다.
-          코인 잔액은 상단바 티켓 옆으로 옮겼다 */}
-      <CoinRow onQuests={onQuests} onMail={onMail} onCostume={onCostume} />
+      {/* [stated] **순위표 밑에 한 줄** — 퀘스트 · 우편함 · 출석 · 코스튬. 모두 같은 모습이다.
+          코인 잔액은 상단바 티켓 옆으로 옮겼다. [stated] 출석은 2026-12-06 에 붙었다 */}
+      <CoinRow onQuests={onQuests} onMail={onMail} onAttend={onAttend} onCostume={onCostume} />
 
       {/* 받은 방 초대 — 홈에는 소켓이 없어서 문서를 주기적으로 본다 */}
       <InviteBanner onJoin={onJoin} />

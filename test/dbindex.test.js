@@ -12,6 +12,7 @@ import { fileURLToPath } from 'url';
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 delete process.env.E2E_FAKE_STORE;
 const S = await import('../server/store.js');
+const { levelOf, xpOfDoc } = await import('../src/state/level.js');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ── 세는 파이어스토어 흉내 (dbsave.test 와 같은 꼴 + select·문서 이름 정렬·startAfter·== ) ──
@@ -85,7 +86,12 @@ let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648
 for (let i = 0; i < P; i++){
   const sc = { gun: Math.floor(rnd() * 3000), melee: 900 + Math.floor(rnd() * 40) };
   if (i % 3) sc.soccer = Math.floor(rnd() * 50);
-  data.set('players/u' + String(i).padStart(5, '0'), { nick: 'n' + i, score: sc });
+  // [stated] 레벨(2026-12-06) — 경험치가 있는 사람·없는 사람, 봇(경험치 없이 전적으로 레벨)을 섞는다.
+  // 점수 난수 순서는 그대로 두려고 경험치는 따로 정한 식으로
+  const doc = { nick: 'n' + i, score: sc };
+  if (i % 50 === 0) Object.assign(doc, { bot: true, record: { gun: { w: i % 40, l: i % 17, d: 0 }, melee: { w: 3, l: 2, d: 1 } } });
+  else if (i % 4) doc.xp = (i * 7919) % 30000;
+  data.set('players/u' + String(i).padStart(5, '0'), doc);
 }
 data.set('players/nofield', { nick: '점수없음' });            // 아직 한 판도 안 한 사람
 const brute = (k, s) => [...data.values()].filter(v => v.score && typeof v.score[k] === 'number' && v.score[k] > s).length;
@@ -161,8 +167,12 @@ console.log('순위표 30명 — 읽기 0번, 세기 쿼리로 만든 것과 같
   assert(n.read === r0, `  읽기 0번 (${n.read - r0})`);
   const want = [...data.entries()].filter(([, v]) => v.score && typeof v.score.gun === 'number')
     .sort((a, b) => (b[1].score.gun - a[1].score.gun) || (a[0] < b[0] ? 1 : -1)).slice(0, 30)
-    .map(([, v], i) => ({ rank: i + 1, nick: v.nick, score: v.score.gun }));
-  assert(JSON.stringify(mem) === JSON.stringify(want), '  목록(등수·이름·점수·같은 점수 순서)이 DB 정렬과 같다');
+    .map(([, v], i) => ({ rank: i + 1, nick: v.nick, score: v.score.gun, lv: levelOf(xpOfDoc(v)).lv }));
+  assert(JSON.stringify(mem) === JSON.stringify(want), '  목록(등수·이름·점수·같은 점수 순서·레벨)이 DB 정렬과 같다');
+  // 레벨이 다 1 이면 위 비교가 레벨을 못 본다 — 여러 값이 섞여 있는지, 봇·판 결과(u00007 +30)가 들어 있는지
+  assert(new Set(mem.map(x => x.lv)).size >= 3, `  레벨이 여러 값이다 (${[...new Set(mem.map(x => x.lv))].join(',')})`);
+  const r7 = mem.find(x => x.nick === 'n7');
+  assert(r7 && r7.lv === levelOf((7 * 7919) % 30000 + 30).lv, `  판 결과 경험치(+30)가 색인에 들어갔다 (n7 Lv.${r7 && r7.lv})`);
   assert(JSON.stringify(data.get('ranks/gun').list) === JSON.stringify(mem), '  ranks/gun 문서에도 같은 목록 (앱이 서버 없이 읽는 것)');
   // 축구: 칸 없는 사람은 빠진다
   await S.buildRanks('soccer');

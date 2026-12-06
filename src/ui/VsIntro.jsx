@@ -297,8 +297,10 @@ export default function VsIntro({ vs, mySlot, onDone }){
           <span className="vs-score">
             <i className="vs-cup" />{r.score == null ? '-' : (r.score | 0).toLocaleString()}
           </span>
+          {/* [stated] 레벨 (2026-12-06) — 전적 줄 앞에. 모르면(옛 서버·못 읽음) 안 붙인다 */}
           <span className="vs-rec">
-            {played ? `${w}${t('vs.w')} ${l}${t('vs.l')} · ${Math.round(w / played * 100)}%` : '-'}
+            {r.lv ? <span className="vs-lv">{t('lv.short', { n: r.lv })}</span> : null}
+            {played ? `${w}${t('vs.w')} ${l}${t('vs.l')} · ${Math.round(w / played * 100)}%` : (r.lv ? '' : '-')}
           </span>
         </span>
       </div>

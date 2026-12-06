@@ -1619,3 +1619,103 @@ border:1px solid #f0c86e;background:#141a28;font-family:var(--gf);color:#e8e8f0;
 .sheet-go.equip,.sheet-go.try{background:linear-gradient(#2f6ea8,#1b4472);border-color:#5a96c8;color:#eaf4ff;
   box-shadow:0 3px 0 #0e2a48}
 .sheet-go.equip.on,.sheet-go.try.on{background:rgba(36,104,172,.95);border-color:#7cc8ff}
+
+/* ══ [stated] 레벨·월 출석 (2026-12-06) ══════════════════════════════════ */
+/* 홈 바로가기 [출석] · 화면 제목 그림 */
+.cost-entry.ic.a::before{--icq:var(--icattend)}
+.head-ic.a{--icq:var(--icattend)}
+/* 달력 칸 — 그림만, 폭은 내용만큼. 빨간 점은 칸 오른쪽 위 안쪽 (글자가 없다) */
+/* 그림은 다른 칸과 같은 16px — 키우면 줄 높이(28px)가 바뀌어 밑의 칸들과 겹친다 */
+.cost-entry.att-btn{flex:0 0 auto;padding:5px 10px}
+.cost-entry.att-btn.dot::after{content:'';position:absolute;top:2px;right:2px;width:7px;height:7px;
+  border-radius:50%;background:#ff5a4e;box-shadow:0 0 0 1px rgba(0,0,0,.5)}
+
+/* 위쪽 바 프로필 칸 — **칸 폭은 그대로**. 레벨은 그림 왼쪽 아래에 얹고, 경험치 막대는 칸 밑변에 */
+.prof-btn{position:relative}
+.plv{position:absolute;left:1px;bottom:3px;min-width:calc(9 * var(--u));padding:0 2px;box-sizing:border-box;
+  font:900 calc(var(--h-warnSz,8) * var(--u))/1.15 var(--gf);color:#1a1206;text-align:center;
+  background:#ffd34d;border:1px solid #6b4a10;border-radius:2px;pointer-events:none}
+.pxp{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(0,0,0,.55);pointer-events:none}
+.pxp i{display:block;height:100%;background:linear-gradient(90deg,#5fd0ff,#8fffb0)}
+
+/* 프로필 창의 레벨 줄 — 누르면 레벨 보상 목록 */
+.prof-lv{display:flex;align-items:center;gap:8px;width:100%;margin:0 0 8px;padding:8px 10px;
+  font:inherit;color:var(--txt);text-align:left;cursor:pointer}
+.prof-lv:disabled{cursor:default}
+.lv-badge{flex:0 0 auto;padding:2px 6px;border-radius:3px;background:#ffd34d;color:#1a1206;
+  font:900 13px/1.2 var(--gf)}
+.lv-bar{flex:1 1 auto;min-width:40px;position:relative;height:8px;border-radius:4px;
+  background:rgba(0,0,0,.5);overflow:hidden;border:1px solid rgba(90,140,190,.35)}
+.lv-bar i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#5fd0ff,#8fffb0)}
+.lv-xp{flex:0 0 auto;font:700 11px/1 var(--gf);color:#b9c6dc;white-space:nowrap}
+.prof-lv .val{flex:0 0 auto;font-size:14px;color:var(--dim)}
+
+/* 결과 화면 — 코인 옆 경험치 */
+.res-xp{margin-left:6px;padding:2px 6px;border-radius:4px;background:rgba(95,208,255,.16);
+  border:1px solid rgba(95,208,255,.5);font:900 13px/1.2 var(--gf);color:#8fd8ff;letter-spacing:0}
+
+/* VS 화면 · 순위표 레벨 */
+.vs-lv{display:inline-block;margin-right:.45em;padding:0 .3em;border-radius:3px;
+  background:rgba(255,211,77,.18);color:#ffd34d;font-weight:900}
+.rb-lv{flex:0 0 auto;font:900 10px/1 var(--gf);color:#ffd34d;opacity:.9}
+
+/* ── 레벨 보상 목록 ── */
+.lv-wrap{flex:1 1 auto;min-width:0;min-height:0;gap:8px;padding:10px 0 10px}
+.lv-wrap > :not(.lv-list){flex:0 0 auto}
+.lv-now{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:7px;
+  background:rgba(16,32,54,.85);border:1px solid #5a96c8}
+.lv-big{flex:0 0 auto;font:900 18px/1 var(--gf);color:#ffd34d}
+.lv-how{margin:0;font-size:11px;letter-spacing:0;line-height:1.4;text-align:center}
+.lv-list{display:flex;flex-direction:column;gap:4px;flex:0 1 auto;min-height:0;overflow-y:auto;
+  -webkit-overflow-scrolling:touch}
+.lv-row{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:5px;
+  background:rgba(12,16,26,.72);border:1px solid rgba(120,140,170,.26)}
+.lv-row.hi{border-color:rgba(200,162,78,.55);background:rgba(26,20,10,.72)}
+.lv-row.next{border-color:#4ec9f0;box-shadow:0 0 0 1px rgba(78,201,240,.35) inset}
+.lv-row.got{opacity:.5}
+.lv-no{flex:0 0 46px;font:900 12px/1 var(--gf);color:#ffd34d}
+.lv-what{flex:1 1 auto;min-width:0;font:700 12px/1.3 var(--gf);color:#e8e8f0}
+.lv-st{flex:0 0 auto;font:700 11px/1 var(--gf);color:#8fd8ff}
+
+/* ── 레벨업 창 ── */
+.lvup-back{z-index:45}
+.modal.lvup{width:min(300px,86vw);padding:18px 16px 16px;text-align:center;
+  border-color:#c8a24e;background:linear-gradient(#1c1608,#12121c 60%)}
+.lvup-t{margin:0;font:900 22px/1.2 var(--gf);color:#ffd34d;letter-spacing:2px;
+  text-shadow:0 2px 0 #6b4a10,0 0 12px rgba(255,211,77,.45)}
+.lvup-lv{margin:4px 0 12px;font:900 30px/1.1 var(--gf);color:#fff}
+.lvup-list{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;gap:6px}
+.lvup-list li{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;
+  padding:7px 8px;border-radius:5px;background:rgba(0,0,0,.35);font:900 14px/1.2 var(--gf);color:#ffe9a8}
+.lvup-list .coin-ico{width:18px;height:18px}
+.lvup-list .tk-ico{flex:0 0 20px;height:14px}
+.lvup-note{flex:1 0 100%;font:700 11px/1.3 var(--gf);color:#9fb0c8}
+.lvup-ok{width:100%}
+
+/* ── 월 출석 ── */
+.att-wrap{flex:1 1 auto;min-width:0;min-height:0;gap:8px;padding:10px 0 10px;overflow-y:auto}
+.att-count{margin:0;min-height:16px;text-align:center;font:900 14px/1.2 var(--gf);color:#ffe9a8}
+.att-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.att-cell{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;
+  padding:4px 1px 5px;border-radius:5px;min-width:0;
+  background:rgba(12,16,26,.78);border:1px solid rgba(120,140,170,.3)}
+.att-cell.hi{border-color:#c8a24e;background:rgba(40,30,8,.85)}
+.att-cell.next{border-color:#4ec9f0;box-shadow:0 0 0 1px rgba(78,201,240,.5) inset}
+.att-no{font:700 10px/1 var(--gf);color:#9fb0c8}
+.att-coin{width:16px;height:16px;image-rendering:pixelated;background:var(--iccoin) center/contain no-repeat}
+.att-pay{font:900 10px/1 var(--gf);color:#ffd873;letter-spacing:-.3px;white-space:nowrap}
+.att-cell.got > :not(.att-stamp){opacity:.4}
+/* 출석한 칸 — 빨간 도장(동그라미 + 체크). 그림 없이 그린다 */
+.att-stamp{position:absolute;inset:0;margin:auto;width:26px;height:26px;border-radius:50%;
+  border:2px solid #e0473a;box-shadow:0 0 0 1px rgba(0,0,0,.5);transform:rotate(-12deg)}
+.att-stamp::after{content:'';position:absolute;left:8px;top:3px;width:6px;height:12px;
+  border:solid #e0473a;border-width:0 3px 3px 0;transform:rotate(40deg)}
+.att-rule{margin:0;font-size:11px;letter-spacing:0;line-height:1.4;text-align:center}
+.att-take{margin-top:4px}
+.att-ad{flex:0 0 auto;width:100%;padding:10px;border-radius:7px;cursor:pointer;
+  background:linear-gradient(#7a5a14,#4a360a);border:1px solid #c8a24e;
+  font:900 13px/1.2 var(--gf);color:#ffe9a8;text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.att-ad:active{filter:brightness(1.2)}
+.att-ad:disabled{cursor:default;background:rgba(12,16,26,.7);border-color:rgba(120,140,170,.3);
+  color:#8ea0b8;text-shadow:none;filter:none}
+.att-ad.pend{color:transparent !important;text-shadow:none}

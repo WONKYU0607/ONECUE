@@ -11,6 +11,7 @@ import { loadRank, cachedRank, shownRank, fmtRank } from '../../state/ranks.js';
 import useServerRetry from '../useServerRetry.js';
 import { getNick } from '../../state/profile.js';
 import { scoreOf } from '../../state/tickets.js';
+import { levelNow } from '../../state/levelclient.js';
 import { tierOf, tierName } from '../../state/rank.js';
 import TierIcon from '../TierIcon.jsx';
 import { setInnerBack, releaseInnerBack } from '../../state/back.js';
@@ -88,9 +89,9 @@ export default function RankBoard({ kind: kind0 = 'gun', onBack }){
   const gaveUp = useServerRetry(rankStale || (onlyFriends && frStale), reload);
 
   const friendRows = () => {
-    const mine = { nick: myNick, score: { [kind]: scoreOf(kind) } };
+    const mine = { nick: myNick, score: { [kind]: scoreOf(kind) }, lv: levelNow().known ? levelNow().lv : 0 };
     return [...(fr || []), mine]
-      .map(p => ({ nick: p.nick, score: ((p.score || {})[kind]) | 0 }))
+      .map(p => ({ nick: p.nick, score: ((p.score || {})[kind]) | 0, lv: p.lv | 0 }))
       .sort((a, b) => b.score - a.score)
       .map((p, i) => ({ ...p, rank: i + 1 }));
   };
@@ -167,6 +168,8 @@ export default function RankBoard({ kind: kind0 = 'gun', onBack }){
               <span className="rb-no">{row.rank}</span>
               {kind !== 'soccer' && <TierIcon score={row.score | 0} />}
               <span className="rb-nick">{row.nick || '-'}</span>
+              {/* [stated] 레벨 (2026-12-06) — 옛 저장본·옛 서버 줄에는 없다(그때는 안 그린다) */}
+              {row.lv > 0 && <span className="rb-lv">{t('lv.short', { n: row.lv })}</span>}
               {/* [stated] **내 점수가 위 칸과 목록에서 달랐다** — 목록은 판이 끝날 때 다시 만들고
                   클라가 1분 캐시라 여러 판을 하면 뒤처진다. **내 줄만은 지금 값**을 쓴다 */}
               <span className="rb-score">

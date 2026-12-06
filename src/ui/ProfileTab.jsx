@@ -8,10 +8,14 @@ import { loadAllRanks, cachedRank, fmtRank } from '../state/ranks.js';
 import { resyncAccount } from '../cloud/sync.js';
 import { t } from '../i18n/index.js';
 import useOverlayBack from './useOverlayBack.js';
+import { levelNow, onLevel } from '../state/levelclient.js';
 
 // 프로필 탭. 캐릭터 옆에 닉네임, 오른쪽 위에 수정 버튼
-export default function ProfileTab({ onClose, onFriends }){
+export default function ProfileTab({ onClose, onFriends, onLevels }){
   const [nick, setN] = useState(getNick());
+  // [stated] 레벨 (2026-12-06) — 누르면 레벨 보상 목록
+  const [lv, setLv] = useState(levelNow());
+  useEffect(() => onLevel(() => setLv(levelNow())), []);
   const [color, setC] = useState(getColor());
   // 순위는 서버·구름에서 받아오므로 **화면이 먼저 뜨고 값은 나중에 채워진다**.
   // 못 받아도 화면은 그대로 떠야 한다 (서버가 자고 있을 수 있다)
@@ -157,6 +161,14 @@ export default function ProfileTab({ onClose, onFriends }){
         {nickMsg && <p className="hint nick-hint">{nickMsg}</p>}
 
         {/* [stated] **기본 색 고르기는 코스튬으로 옮겼다** — 겉모습은 한곳에 모은다 */}
+
+        {/* [stated] **레벨·경험치** (2026-12-06) — 누르면 레벨 보상 목록 */}
+        <button className="prof-card prof-lv" onClick={() => { if (onLevels){ onClose(); onLevels(); } }} disabled={!onLevels}>
+          <span className="lv-badge">{t('lv.short', { n: lv.lv })}</span>
+          <span className="lv-bar"><i style={{ width: (lv.max ? 100 : Math.round(lv.into / Math.max(1, lv.need) * 100)) + '%' }} /></span>
+          <span className="lv-xp">{lv.max ? t('lv.max') : t('lv.xp', { a: lv.into.toLocaleString(), b: lv.need.toLocaleString() })}</span>
+          {onLevels && <span className="val">›</span>}
+        </button>
 
         {/* [stated] 총격전·칼전 점수 줄 **밑에 각각 한 줄씩** 순위를 붙인다 */}
         <div className="prof-rows">

@@ -252,7 +252,8 @@ export async function connectAndWait({ onStage, onCode, onJoined, onLobby, onVs,
       if (m.t === 'againAsk'){ try { askWatch?.(m.from || ''); } catch { /* 무시 */ } }
       if (m.t === 'againNo'){ try { noWatch?.(); } catch { /* 무시 */ } }
       // [stated] 빠른 매칭에서 **이번 판에 받은 코인** — 결과 화면이 보여준다
-      if (m.t === 'coin'){ try { coinWatch?.(m.n | 0); } catch { /* 무시 */ } }
+      // [stated] 경험치도 같이 온다 (`{ xp, xpNow, lvGot }` — 2026-12-06). 두 번째 인자로 통째로 넘긴다
+      if (m.t === 'coin'){ try { coinWatch?.(m.n | 0, m); } catch { /* 무시 */ } }
       if (m.t === 'mode'){
         try { modeWatch?.({ melee: !!m.melee, ffa: !!m.ffa, soccer: !!m.soccer, n: m.n | 0 }); }
         catch { /* 무시 */ }
@@ -410,7 +411,7 @@ export function onAgainMsg(fn){ againWatch = fn; }
 let modeWatch = null;
 export function onModeMsg(fn){ modeWatch = fn; }
 
-/** [stated] **판이 끝나고 서버가 코인을 주면 불린다** (빠른 매칭만) — 받은 코인 수 */
+/** [stated] **판이 끝나고 서버가 코인을 주면 불린다** (빠른 매칭만) — `(받은 코인 수, 알림 통째)` */
 let coinWatch = null;
 export function onMatchCoin(fn){ coinWatch = fn; }
 

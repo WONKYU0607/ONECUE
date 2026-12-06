@@ -1,0 +1,260 @@
+// [stated] **레벨·월 출석·티켓 10장 — 실제 앱 화면으로** (2026-12-06 출시 전 마지막 업데이트).
+//
+// 개발 서버 + 진짜 게임 서버(가짜 저장소)로 돌린다:
+//  1. 위쪽 바에 레벨과 경험치 막대
+//  2. 빠른 매칭에서 이기면 결과 화면에 +30 XP, 레벨이 오르면 **보상이 바로 들어가고** 레벨업 창
+//     (5레벨: 코인 1,300 + 티켓 3 — 9장이었으면 10장까지만 들어간다는 안내)
+//  3. 프로필 → 레벨 줄 → 레벨 보상 목록 (받은 줄 · 다음 줄)
+//  4. 홈 [출석] 빨간 점 → 출석하면 칸에 도장, 코인 +200, 점이 사라진다 → 광고(웹은 가짜 광고)로 한 번 더
+//  5. 상점에서 10장이면 더 못 산다는 안내
+//  6. 하단 뒤로가기로 새 화면에서 홈으로
+// [stated] "N 코인을 받았습니다" 알림은 출석에서도 안 뜬다
+import { spawn } from 'child_process';
+import fs from 'fs';
+import { createRequire } from 'module';
+import { assert } from './harness.js';
+import { findChrome } from './chrome.js';
+import { fileURLToPath } from 'url';
+process.chdir(fileURLToPath(new URL('..', import.meta.url)));
+const skip = why => { console.log('e2e-level.test.js 건너뜀 — ' + why); process.exit(0); };
+let puppeteer;
+try { puppeteer = createRequire(import.meta.url)('puppeteer-core'); } catch { skip('puppeteer-core 없음'); }
+const CHROME = findChrome();
+if (!CHROME) skip('크롬 없음');
+const { xpAt } = await import('../src/state/level.js');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const SP = 9087, VP = 5587;
+const SHOTS = process.env.LV_SHOTS || '';          // 화면 사진을 남길 곳 (눈으로 볼 때만)
+const slog = fs.openSync('/tmp/level_srv.log', 'w');
+const ps = [spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(SP), E2E_DEBUG: '1', E2E_FAKE_STORE: '1' }, stdio: ['ignore', slog, slog] }),
+            spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(VP), '--host', '127.0.0.1', '--strictPort'],
+                  { env: { ...process.env, VITE_SERVER_URL: `ws://127.0.0.1:${SP}` }, stdio: 'ignore' })];
+const kill = () => ps.forEach(p => { try { p.kill('SIGKILL'); } catch { /* 무시 */ } });
+process.on('exit', kill);
+let up = false;
+for (let i = 0; i < 60 && !up; i++){ try { up = (await fetch(`http://127.0.0.1:${VP}/?e2e=1`)).ok; } catch { /* 아직 */ } if (!up) await wait(500); }
+if (!up){ kill(); skip('개발 서버가 안 뜸'); }
+for (let i = 0; i < 40; i++){ try { if ((await fetch(`http://127.0.0.1:${VP}/src/main.jsx`)).ok) break; } catch { /* 아직 */ } await wait(500); }
+for (let i = 0; i < 40; i++){ try { if ((await fetch(`http://127.0.0.1:${SP}/health`)).ok) break; } catch { /* 아직 */ } await wait(300); }
+
+const U = 'lv';
+const api = (q = {}) => fetch(`http://127.0.0.1:${SP}/quest?` + new URLSearchParams({ token: 'e2e-user' + U, ...q })).then(r => r.json());
+const put = v => api({ act: '__put', v: JSON.stringify(v) });
+const docNow = async () => (await api({ act: '__get' })).v || {};
+
+// 4레벨, 5레벨까지 20 남음 — 한 판 이기면(+30) 5레벨. 티켓 9장(그 판에 1장 써서 8장 → 5레벨 보상 3장 중 2장만 들어간다)
+await put({ coin: 0, xp: xpAt(5) - 20, lvGot: 4, tk: 9, at: Date.now() });
+
+const b = await puppeteer.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
+const errs = [];
+try {
+  const c = await b.createBrowserContext(); const p = await c.newPage();
+  await p.setViewport({ width: 393, height: 851, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  p.on('pageerror', e => errs.push(e.message.slice(0, 200)));
+  // 서버로 가는 요청을 센다 (레벨 받기가 몇 번 갔는지)
+  const reqs = [];
+  p.on('request', r => { const u = r.url(); if (u.includes('/quest?')) reqs.push(new URL(u).searchParams.get('act') || 'read'); });
+  await p.evaluateOnNewDocument(() => { try {
+    localStorage.setItem('duel.lang', 'ko');
+    localStorage.setItem('duel.settings.v1', JSON.stringify({ tutoDone: true }));
+  } catch { /* 무시 */ } });
+  await p.goto(`http://127.0.0.1:${VP}/?e2e=1&u=${U}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await p.waitForSelector('.screen.splash.ready', { timeout: 30000 }).catch(() => {});
+  await p.click('.screen.splash');
+  await p.waitForSelector('.screen.home', { timeout: 20000 });
+  const shot = async name => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png` }); };
+  const back = async () => { await p.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate'))); await wait(400); };
+  const body = () => p.evaluate(() => document.body.innerText);
+
+  console.log('위쪽 바 — 레벨과 경험치 막대 (칸 폭은 그대로)');
+  {
+    await p.waitForSelector('.prof-btn .plv', { timeout: 15000 });
+    await wait(800);
+    const v = await p.evaluate(() => {
+      const btn = document.querySelector('.prof-btn'), lv = btn.querySelector('.plv'), bar = btn.querySelector('.pxp'), fill = bar.querySelector('i');
+      const r = btn.getBoundingClientRect(), lr = lv.getBoundingClientRect(), br = bar.getBoundingClientRect();
+      const av = btn.querySelector('.prof-av').getBoundingClientRect();
+      const pbar = document.querySelector('.pbar');
+      return { lv: lv.textContent, fill: fill.style.width, inBtn: lr.left >= r.left - 0.5 && lr.bottom <= r.bottom + 0.5 && br.left >= r.left - 0.5 && br.right <= r.right + 0.5,
+        onAv: lr.left < av.right && lr.right > av.left, barH: Math.round(br.height), over: pbar.scrollWidth - pbar.clientWidth };
+    });
+    // 4레벨: 4→5 에 160, 모은 것 140 → 88%
+    assert(v.lv === '4', `  레벨 숫자 (${v.lv})`);
+    assert(v.fill === '88%', `  경험치 막대 140/160 = 88% (${v.fill})`);
+    assert(v.inBtn && v.onAv, '  프로필 칸 안, 그림 위에 얹혀 있다');
+    assert(v.barH === 2, `  막대는 칸 밑변의 얇은 줄 (${v.barH}px)`);
+    assert(v.over <= 0, `  위쪽 바가 넘치지 않는다 (${v.over})`);
+    await shot('home-ko');
+  }
+
+  console.log('빠른 매칭에서 이기면 +30 XP, 5레벨 — 보상이 바로 들어가고 레벨업 창');
+  {
+    const d0 = await docNow();
+    await p.click('.pvp-pane'); await wait(300);
+    await p.click('.pvp-start');
+    let inGame = false;
+    for (let i = 0; i < 120 && !inGame; i++){ inGame = await p.evaluate(() => !!document.querySelector('canvas')); await wait(250); }
+    assert(inGame, '  게임에 들어갔다');
+    // VS 화면에 레벨이 떴었는지 (봇은 가짜 저장소에 문서가 없어 1레벨)
+    await wait(1500);
+    for (let i = 0; i < 30; i++){
+      await p.evaluate(() => window.__e2eSend && window.__e2eSend({ t: '__end', win: 0 }));
+      await wait(600);
+      if (await p.evaluate(() => !!document.querySelector('.res-coin'))) break;
+    }
+    await p.waitForSelector('.res-xp', { timeout: 8000 }).catch(() => {});
+    const xpTxt = await p.evaluate(() => document.querySelector('.res-xp')?.textContent || '');
+    assert(xpTxt === '+30 XP', `  결과 화면 코인 옆에 +30 XP (${xpTxt})`);
+    await p.waitForSelector('.modal.lvup', { timeout: 8000 }).catch(() => {});
+    const pop = await p.evaluate(() => {
+      const m = document.querySelector('.modal.lvup');
+      return m && { t: m.querySelector('.lvup-t').textContent, lv: m.querySelector('.lvup-lv').textContent,
+        items: [...m.querySelectorAll('li')].map(x => x.textContent), onResult: !!document.querySelector('.res-coin') };
+    });
+    assert(pop && pop.t === '레벨 업!' && pop.lv === 'Lv.5', `  레벨업 창 (${pop && pop.t} ${pop && pop.lv})`);
+    assert(pop.onResult, '  결과 화면 위에 뜬다');
+    assert(pop.items[0] === '코인 1,300', `  코인 1,300 (${pop.items[0]})`);
+    // 9장에서 이 판에 1장 썼다(8장) → 3장 중 2장만 들어가 10장
+    assert(/티켓 2장/.test(pop.items[1]) && /10장까지만/.test(pop.items[1]), `  티켓은 10장까지만 들어간다고 알린다 (${pop.items[1]})`);
+    await shot('lvup-ko');
+    const d1 = await docNow();
+    assert(d1.xp === d0.xp + 30 && d1.lvGot === 5, `  서버: 경험치 +30, 받은 레벨 5 (${d1.xp}, ${d1.lvGot})`);
+    assert(d1.coin === (d0.coin | 0) + 100 + 1300, `  서버: 코인 = 판 100 + 레벨 1,300 (${d0.coin | 0} → ${d1.coin})`);
+    assert(d1.tk === 10, `  서버: 티켓 10장 (${d1.tk})`);
+    assert(reqs.filter(x => x === 'lvl').length === 1, `  레벨 받기 요청은 한 번 (${reqs.filter(x => x === 'lvl').length})`);
+    // 하단 뒤로가기는 창부터 닫는다
+    await back();
+    const gone = await p.evaluate(() => !document.querySelector('.modal.lvup'));
+    assert(gone, '  뒤로가기로 창이 닫힌다');
+    await p.evaluate(() => [...document.querySelectorAll('button')].find(x => /홈/.test(x.textContent))?.click());
+    await p.waitForSelector('.screen.home', { timeout: 10000 }); await wait(1500);
+    const lvNow = await p.evaluate(() => document.querySelector('.prof-btn .plv')?.textContent);
+    assert(lvNow === '5', `  홈 위쪽 바도 5 (${lvNow})`);
+  }
+
+  console.log('프로필 → 레벨 줄 → 레벨 보상 목록');
+  {
+    await p.click('.prof-btn'); await p.waitForSelector('.prof-lv', { timeout: 5000 });
+    const row = await p.evaluate(() => document.querySelector('.prof-lv').innerText.replace(/\s+/g, ' '));
+    assert(/Lv\.5/.test(row) && /10 \/ 180 XP/.test(row), `  프로필에 레벨·경험치 (${row})`);
+    await shot('prof-ko');
+    await p.click('.prof-lv');
+    await p.waitForSelector('.screen.levels', { timeout: 5000 });
+    await wait(500);
+    const v = await p.evaluate(() => {
+      const rows = [...document.querySelectorAll('.lv-row')];
+      const at = n => rows.find(r => r.dataset.lv === String(n));
+      const list = document.querySelector('.lv-list').getBoundingClientRect(), nx = at(6).getBoundingClientRect();
+      return { n: rows.length, got: rows.filter(r => r.classList.contains('got')).map(r => r.dataset.lv).join(','),
+        next: rows.filter(r => r.classList.contains('next')).map(r => r.dataset.lv).join(','),
+        r5: at(5).innerText.replace(/\s+/g, ' '), r30: at(30).innerText.replace(/\s+/g, ' '), r10: at(10).innerText.replace(/\s+/g, ' '),
+        nextSeen: nx.top >= list.top && nx.bottom <= list.bottom, prof: !!document.querySelector('.prof-tab') };
+    });
+    assert(v.n === 49, `  2~50레벨 49줄 (${v.n})`);
+    assert(v.got === '2,3,4,5' && v.next === '6', `  받은 줄 ${v.got} · 다음 줄 ${v.next}`);
+    assert(/코인 1,300 · 티켓 3장/.test(v.r5) && /받음/.test(v.r5), `  5레벨 줄 (${v.r5})`);
+    assert(/코인 2,300/.test(v.r10) && /코인 300 · 코인 스킨·아레나 1개/.test(v.r30), `  10·30레벨 줄 (${v.r10} / ${v.r30})`);
+    assert(v.nextSeen, '  다음 줄이 보이게 굴려 둔다');
+    assert(!v.prof, '  프로필 창은 닫혔다');
+    await shot('levels-ko');
+    await back();
+    assert(await p.evaluate(() => !!document.querySelector('.screen.home')), '  하단 뒤로가기로 홈');
+  }
+
+  console.log('출석 — 빨간 점, 도장, 코인, 광고로 한 번 더');
+  {
+    const dot = () => p.evaluate(() => { const el = document.querySelector('.home-row .cost-entry.a'); return el && el.classList.contains('dot'); });
+    let d = null;
+    for (let i = 0; i < 30; i++){ d = await dot(); if (d) break; await wait(300); }
+    assert(d === true, '  오늘 안 했으면 [출석] 에 빨간 점');
+    // 달력 칸은 그림만 — 줄 높이·다른 칸 모양은 그대로, 빨간 점은 칸 안 오른쪽 위
+    const row = await p.evaluate(() => {
+      const els = [...document.querySelectorAll('.home-row .cost-entry')];
+      const a = document.querySelector('.home-row .cost-entry.a'), r = a.getBoundingClientRect();
+      const s = getComputedStyle(a, '::after'), ic = getComputedStyle(a, '::before');
+      const dl = r.right - parseFloat(s.right) - parseFloat(s.width), dt = r.top + parseFloat(s.top);
+      return { n: els.length, h: els.map(e => Math.round(e.getBoundingClientRect().height)),
+        last: els[els.length - 1] === a, txt: a.textContent, icon: ic.backgroundImage,
+        dotIn: dl >= r.left && dl + parseFloat(s.width) <= r.right && dt >= r.top, dotBg: s.backgroundColor,
+        narrow: r.width < els[0].getBoundingClientRect().width / 1.8 };
+    });
+    assert(row.n === 4 && row.last && !row.txt && /ic-attend/.test(row.icon), `  맨 끝에 그림만 있는 달력 칸 (${row.icon.slice(-24)})`);
+    assert(new Set(row.h).size === 1, `  줄 높이가 같다 (${row.h})`);
+    assert(row.narrow, '  글자 칸보다 좁다 (나머지 셋 폭을 덜 뺏는다)');
+    assert(row.dotIn && row.dotBg === 'rgb(255, 90, 78)', '  빨간 점이 칸 안 오른쪽 위');
+    const coin0 = (await docNow()).coin | 0;
+    await p.click('.home-row .cost-entry.a');
+    await p.waitForSelector('.screen.attend', { timeout: 5000 });
+    await wait(800);
+    const s0 = await p.evaluate(() => ({ count: document.querySelector('.att-count').textContent, cells: document.querySelectorAll('.att-cell').length,
+      next: document.querySelector('.att-cell.next')?.dataset.n, take: document.querySelector('.att-take').disabled, ad: document.querySelector('.att-ad').disabled,
+      big: [...document.querySelectorAll('.att-cell.hi')].map(x => x.dataset.n).join(','),
+      pay7: document.querySelector('.att-cell[data-n="7"] .att-pay').textContent }));
+    assert(s0.count === '이번 달 0번 출석' && s0.cells === 31 && s0.next === '1', `  처음 (${s0.count} · ${s0.cells}칸 · 다음 ${s0.next})`);
+    assert(!s0.take && s0.ad, '  [출석하기] 켜짐 · 광고는 출석 뒤에');
+    assert(s0.big === '7,14,21,28' && s0.pay7 === '1,000', `  큰 칸 ${s0.big} · 7번째 ${s0.pay7}`);
+    await shot('attend0-ko');
+    await p.click('.att-take');
+    await p.waitForFunction(() => document.querySelector('.att-cell[data-n="1"]')?.classList.contains('got'), { timeout: 8000 });
+    await wait(500);
+    const s1 = await p.evaluate(() => ({ count: document.querySelector('.att-count').textContent, take: document.querySelector('.att-take'),
+      ad: document.querySelector('.att-ad') }))
+      .then(() => p.evaluate(() => ({ count: document.querySelector('.att-count').textContent,
+        takeOff: document.querySelector('.att-take').disabled, takeTxt: document.querySelector('.att-take').textContent,
+        adOn: !document.querySelector('.att-ad').disabled, adTxt: document.querySelector('.att-ad').textContent,
+        stamp: !!document.querySelector('.att-cell[data-n="1"] .att-stamp'), coin: document.querySelector('.attend .coin-tag').textContent,
+        msg: document.querySelector('.attend .res-wait')?.textContent || '' })));
+    const coin1 = (await docNow()).coin | 0;
+    assert(coin1 === coin0 + 200, `  서버 코인 +200 (${coin0} → ${coin1})`);
+    assert(s1.count === '이번 달 1번 출석' && s1.stamp, `  1번째 칸에 도장 (${s1.count})`);
+    assert(s1.takeOff && s1.takeTxt === '오늘 출석 완료', `  버튼이 꺼지고 '${s1.takeTxt}'`);
+    assert(s1.adOn && /광고 보고 200 코인 한 번 더/.test(s1.adTxt), `  광고 버튼이 켜진다 (${s1.adTxt})`);
+    assert(s1.coin.replace(/[^0-9]/g, '') === String(coin1), `  위쪽 코인이 바로 오른다 (${s1.coin})`);
+    assert(!s1.msg && !/받았습니다/.test(await body()), '  "받았습니다" 알림이 없다');
+    await shot('attend1-ko');
+    // 웹에서는 가짜 광고(몇 초)가 뜬다 — 다 보면 서버가 한 번 더 준다
+    await p.click('.att-ad');
+    await p.waitForFunction(() => /한 번 더 받았어요/.test(document.querySelector('.att-ad')?.textContent || ''), { timeout: 30000 });
+    const coin2 = (await docNow()).coin | 0;
+    assert(coin2 === coin1 + 200, `  광고로 한 번 더 +200 (${coin1} → ${coin2})`);
+    const adOff = await p.evaluate(() => document.querySelector('.att-ad').disabled);
+    assert(adOff, '  하루 한 번 — 버튼이 꺼진다');
+    await shot('attend2-ko');
+    await back();
+    assert(await p.evaluate(() => !!document.querySelector('.screen.home')), '  하단 뒤로가기로 홈');
+    await wait(500);
+    assert((await dot()) === false, '  홈 빨간 점이 사라졌다');
+  }
+
+  console.log('상점 — 10장이면 더 못 산다');
+  {
+    await p.evaluate(() => [...document.querySelectorAll('button')].find(x => /상점/.test(x.innerText || ''))?.click());
+    await p.waitForSelector('.screen.shop .shop-head', { timeout: 10000 });
+    await wait(800);
+    // 코인 상품은 아래 메뉴의 [코인] 칸
+    const nav = await p.evaluate(() => {
+      const el = [...document.querySelectorAll('.shop-nav .shop-nav-btn')].find(x => (x.innerText || '').trim() === '코인');
+      if (!el) return false; el.click(); return true;
+    });
+    assert(nav, '  상점 [코인] 칸');
+    await wait(600);
+    const clicked = await p.evaluate(() => {
+      const row = [...document.querySelectorAll('.money-row')].find(r => /일반|티켓/.test(r.textContent) && !r.querySelector('.tk-ico.soc'));
+      const btn = row && row.querySelector('.shop-btn.buy');
+      if (!btn || btn.disabled) return false;
+      btn.click(); return true;
+    });
+    assert(clicked, '  코인으로 티켓 사기를 눌렀다');
+    await wait(1500);
+    const txt = await body();
+    const d = await docNow();
+    assert(/티켓은 10장까지 가질 수 있어요/.test(txt), '  "티켓은 10장까지 가질 수 있어요"');
+    assert(d.tk === 10, `  티켓 그대로 10장 (${d.tk})`);
+  }
+
+  assert(!errs.length, `  화면 오류 없음 (${errs.join(' | ')})`);
+  console.log('e2e-level.test.js 통과');
+} finally {
+  await b.close().catch(() => {});
+  kill();
+}

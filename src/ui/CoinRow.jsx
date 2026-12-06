@@ -1,4 +1,4 @@
-// 홈의 바로가기 한 줄 — [퀘스트] [우편함] [코스튬].
+// 홈의 바로가기 한 줄 — [퀘스트] [우편함] [코스튬] [달력(출석)].
 //
 // [stated] 셋을 **한 줄에 나란히** 두고 **불빛도 같게** 한다. 예전엔 코스튬만 이 모습이고
 // 퀘스트·우편함은 딴 자리에 다른 모양으로 떠 있었다.
@@ -8,11 +8,20 @@
 // [stated] **받을 퀘스트 보상이 있어도 [퀘스트] 에 빨간 점** — 같은 모양
 import { useEffect, useState } from 'react';
 import { mailCount, onCoin, refreshCoin, questReady, onQuestDot } from '../state/questclient.js';
+import { attDot, onLevel } from '../state/levelclient.js';
 import { t } from '../i18n/index.js';
 
-export default function CoinRow({ onQuests, onMail, onCostume }){
+export default function CoinRow({ onQuests, onMail, onAttend, onCostume }){
   const [mail, setMail] = useState(mailCount());
   const [quest, setQuest] = useState(questReady());
+  // [stated] **오늘 출석을 안 했으면 [출석] 에 빨간 점** (2026-12-06). 서버에게 한 번도 못 받았으면 안 켠다
+  const [att, setAtt] = useState(attDot());
+  useEffect(() => {
+    const off = onLevel(() => setAtt(attDot()));
+    // 화면을 켜 둔 채 날이 바뀌어도(한국 아침 9시) 점이 켜지게
+    const id = setInterval(() => setAtt(attDot()), 30000);
+    return () => { off(); clearInterval(id); };
+  }, []);
 
   useEffect(() => {
     const off = onCoin((c, m) => setMail(m));
@@ -35,6 +44,12 @@ export default function CoinRow({ onQuests, onMail, onCostume }){
         <span className="ce-t">{t('home.mail')}</span>
       </button>
       <button className="cost-entry" onClick={onCostume}>{t('cost.title')}</button>
+      {/* [stated] **홈에 달력 버튼** (2026-12-06) — 그림만 있는 작은 칸. 글자를 넣은 넷째 칸으로 두면
+          칸이 좁아져 영어(Check-in)가 두 줄로 접히고 우편함 빨간 점이 칸 끝에 붙었다 */}
+      {onAttend && (
+        <button className={'cost-entry ic a att-btn' + (att ? ' dot' : '')} onClick={onAttend}
+                aria-label={t('home.attend')} title={t('home.attend')} />
+      )}
     </div>
   );
 }

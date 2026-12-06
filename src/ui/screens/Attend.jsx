@@ -1,0 +1,160 @@
+// [stated] **월 출석** (2026-12-06) — 달력처럼 칸을 채운다.
+//
+// 이번 달 **n번째 출석이 n번째 칸** (빠진 날이 있어도 다음 칸부터). 1일(한국 아침 9시)에 처음부터.
+// 코인만 준다 — 보통 200 · 7번째 1,000 · 14번째 1,500 · 21번째 2,000 · 28번째 3,000 · 29~31번째 300.
+// 광고를 보면 그날 보상을 한 번 더 (하루 한 번).
+// 받기는 서버가 판정한다. 서버가 자는 중이면 우편함처럼 기다렸다가 깨면 알아서 보낸다.
+// [stated] "N 코인을 받았습니다" 알림은 안 띄운다 — 칸에 표시가 찍히고 위쪽 코인이 오른다
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { fetchQuest, setCoin, coinNow, coinKnown, onCoin, whoAmI, adTicket, noadsNow, onNoads } from '../../state/questclient.js';
+import { attNow, onLevel, claimAttend, setLevelData } from '../../state/levelclient.js';
+import { attReward, attBig, ATT_CELLS } from '../../state/level.js';
+import useServerRetry, { sendWhenUp, isOffline } from '../useServerRetry.js';
+import { showRewardedFor, preloadRewarded } from '../../state/ads.js';
+import { setInnerBack, releaseInnerBack } from '../../state/back.js';
+import { t } from '../../i18n/index.js';
+// 이 화면 안에는 접을 단계가 없다 — 하단 뒤로가기는 App 이 홈으로 보낸다
+const NO_INNER = () => false;
+// 광고 제거를 샀으면 '광고' 를 뺀 글 (문구 열쇠를 이어붙이지 않는다 — 번역 검사가 못 찾는다)
+const AD_TXT = { on: 'att.ad', free: 'att.adFree' };
+
+export default function Attend({ onBack }){
+  const [att, setAtt] = useState(attNow());
+  const [coin, setC] = useState(coinNow());
+  const [cKnown, setCKnown] = useState(coinKnown());
+  const [busy, setBusy] = useState(false);
+  const [pend, setPend] = useState('');          // 'take' | 'ad' — 그 버튼에 도는 표시
+  const [msg, setMsg] = useState('');
+  const [net, setNet] = useState(false);
+  const [off, setOff] = useState(false);
+  const [noads, setNoads] = useState(noadsNow());
+
+  setInnerBack(NO_INNER);
+  useEffect(() => () => releaseInnerBack(NO_INNER), []);
+  useEffect(() => onNoads(v => setNoads(v)), []);
+  useEffect(() => onLevel(() => setAtt(attNow())), []);
+  useEffect(() => onCoin(c => { setC(c); setCKnown(true); }), []);
+
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
+  const taking = useRef(false);
+  const load = useCallback(async () => {
+    const r = await fetchQuest();
+    if (r && r.ok){
+      setCoin(r.coin, (r.mail || []).length);
+      setAtt(attNow()); setNet(false); setOff(false);
+      setMsg(m => (m === t('err.waitClaim') ? '' : m));
+    } else {
+      const n = !!(r && r.net);
+      setNet(n); setOff(!n);
+    }
+    return r;
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const gaveUp = useServerRetry(net, load);
+
+  // 날이 바뀌면(한국 아침 9시) 칸·버튼을 다시 본다 — 화면을 켜 둔 채 넘어가도
+  const [, reTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => { reTick(n => n + 1); setAtt(attNow()); }, 30000);
+    return () => clearInterval(id);
+  }, []);
+
+  const a = att;                                  // null = 서버에게 한 번도 못 받았다
+  const done = !!(a && a.done);
+  const n = a ? a.n | 0 : 0;
+
+  const take = async () => {
+    if (busy || !a || done) return;
+    setBusy(true); setPend('take'); setMsg('');
+    taking.current = true;
+    const r = await sendWhenUp(() => claimAttend(), {
+      waitFirst: net, alive: () => mounted.current, onWait: () => setMsg(t(isOffline() ? 'err.waitNet' : 'err.waitAuto')) });
+    if (r.cancelled) return;
+    taking.current = false;
+    setPend(''); setBusy(false);
+    if (r.ok){ setAtt(attNow()); setMsg(''); return; }
+    if (r.gaveUp){ setMsg(t('err.waitClaim')); return; }
+    // 서버가 "이미 했다" 고 하면(다른 기기·답만 끊김) 실패가 아니다 — 받아 온 값이 칸을 채운다
+    await load();
+    const now = attNow();
+    setMsg(now && now.done ? '' : t('q.fail'));
+  };
+
+  // ── 광고 보고 한 번 더 ──
+  const canAd = !!a && done && !a.ad;
+  const me = useRef(null);
+  useEffect(() => {
+    if (!canAd || noads) return undefined;
+    let live = true;
+    whoAmI().then(u => { me.current = u; if (live && u) preloadRewarded('att', u.uid); }).catch(() => {});
+    return () => { live = false; };
+  }, [canAd, noads]);
+  const watchAd = async () => {
+    if (busy || !canAd) return;
+    setBusy(true); setPend('ad'); setMsg('');
+    const finish = note => { setMsg(note); setPend(''); setBusy(false); };
+    // [stated] **AdMob 이 서버로 직접 알려 준 것만 보상이 된다** — 티켓 광고와 같은 길 (`PvpBox` `watchAd`).
+    // 광고 제거를 샀으면 광고 없이 바로 받는다
+    const who = noads ? null : await whoAmI().catch(() => null);
+    const r = noads ? { ok: true, nonce: Math.random().toString(36).slice(2, 12) + Date.now().toString(36) }
+      : await showRewardedFor('att', who ? who.uid : '');
+    const nonce = (r && r.nonce) || '';
+    if (!r || !r.ok){ finish(t(r && r.why === 'skip' ? 'att.adSkip' : 'ad.loadFail')); return; }
+    let g = await adTicket('att', nonce);
+    for (let i = 0; i < 10 && g && g.why === 'wait'; i++){
+      setMsg(t('ad.checking'));
+      await new Promise(res => setTimeout(res, 1500));
+      g = await adTicket('att', nonce);
+    }
+    if (g && g.att) setLevelData({ att: g.att });
+    if (g && typeof g.total === 'number') setCoin(g.total);
+    setAtt(attNow());
+    if (g && g.why === 'wait'){ finish(t('att.adLate')); return; }
+    finish(g && (g.ok || g.why === 'full') ? '' : t('q.fail'));
+  };
+
+  const cells = [];
+  for (let i = 1; i <= ATT_CELLS; i++){
+    const got = i <= n;
+    const next = !done && i === n + 1;           // 오늘 출석하면 채워질 칸
+    cells.push(
+      <div key={i} className={'att-cell' + (got ? ' got' : '') + (next ? ' next' : '') + (attBig(i) ? ' hi' : '')}
+           data-n={i}>
+        <span className="att-no">{i}</span>
+        <i className="att-coin" />
+        <span className="att-pay">{attReward(i).toLocaleString()}</span>
+        {got && <span className="att-stamp" aria-label={t('att.gotCell')} />}
+      </div>
+    );
+  }
+
+  return (
+    <div className="screen list attend">
+      <header className="bar-top">
+        <button className="icon-btn" onClick={onBack} aria-label={t('common.back')}>‹</button>
+        <span className="title ic"><i className="head-ic a" />{t('att.title')}</span>
+        <span className="coin-tag">{cKnown ? coin.toLocaleString() : '-'}</span>
+      </header>
+
+      <div className="menu wide-menu att-wrap">
+        {(off || (net && gaveUp)) && <p className="hint q-off">{t('err.offline')}</p>}
+        {net && !gaveUp && <p className="hint q-off">{t('err.waking')}</p>}
+        <p className="att-count">{a ? t('att.count', { n }) : ''}</p>
+        <div className="att-grid">{cells}</div>
+        <p className="hint att-rule">{t('att.rule')}</p>
+
+        <button className={'q-takeall att-take' + (pend === 'take' ? ' pend' : '')} disabled={busy || !a || done}
+                onClick={take} aria-busy={pend === 'take'} aria-label={pend === 'take' ? t('q.taking') : undefined}>
+          {done ? t('att.done') : t('att.take')}
+        </button>
+        {/* 오늘 출석한 뒤에만 켜진다. 받았으면 꺼지고 글이 바뀐다 */}
+        <button className={'att-ad' + (pend === 'ad' ? ' pend' : '')} disabled={busy || !canAd} onClick={watchAd}
+                aria-busy={pend === 'ad'}>
+          {a && a.ad ? t('att.adDone') : t(noads ? AD_TXT.free : AD_TXT.on, { c: attReward(done ? n : n + 1).toLocaleString() })}
+        </button>
+        {msg && <p className="res-wait">{net && !gaveUp && msg === t('err.waitAuto') ? t('err.waitAutoShort') : msg}</p>}
+      </div>
+    </div>
+  );
+}

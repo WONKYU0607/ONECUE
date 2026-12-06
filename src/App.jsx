@@ -6,6 +6,10 @@ import Login from './ui/screens/Login.jsx';
 import Friends from './ui/screens/Friends.jsx';
 import Quests from './ui/screens/Quests.jsx';
 import Mailbox from './ui/screens/Mailbox.jsx';
+import Attend from './ui/screens/Attend.jsx';
+import Levels from './ui/screens/Levels.jsx';
+import LevelUp from './ui/LevelUp.jsx';
+import { matchXpIn } from './state/levelclient.js';
 import Shop from './ui/screens/Shop.jsx';
 import Costume from './ui/screens/Costume.jsx';
 import QuickMatch from './ui/screens/QuickMatch.jsx';
@@ -52,7 +56,7 @@ export default function App(){
   // 각자 구독하게 하면 빠뜨리는 곳이 생긴다
   const [, bumpLang] = useState(0);
   useEffect(() => onLangChange(() => bumpLang(v => v + 1)), []);
-  const [screen, setScreen] = useState('splash');   // splash|login|home|practice|pvp|room|game|result|ranks|friends|quests|mail|shop|costume
+  const [screen, setScreen] = useState('splash');   // splash|login|home|practice|pvp|room|game|result|ranks|friends|quests|mail|shop|costume|attend|levels
   const screenNow = useRef(screen);                 // 한 번만 거는 소켓 알림 처리가 지금 화면을 보려고
   screenNow.current = screen;
   const [rankKind, setRankKind] = useState('gun');  // 순위표에서 먼저 볼 종목
@@ -69,9 +73,15 @@ export default function App(){
   // [stated] **결과 화면에 이번 판에 받은 코인** — 빠른 매칭은 서버가 준 값, AI 는 단계 첫 클리어 보상.
   // 판에 들어갈 때 비운다 (지난 판 값이 남으면 안 된다)
   const [gain, setGain] = useState(0);
+  // [stated] **이번 판에 받은 경험치** (2026-12-06) — 코인 옆에. 레벨이 오르면 레벨업 창이 뜬다(`matchXpIn`)
+  const [gainXp, setGainXp] = useState(0);
   useEffect(() => {
     onRoom(r => setRoom(r));
-    onMatchCoin(n => setGain(n > 0 ? n : 0));
+    onMatchCoin((n, m) => {
+      setGain(n > 0 ? n : 0);
+      setGainXp(m && m.xp > 0 ? m.xp | 0 : 0);
+      try { matchXpIn(m); } catch { /* 레벨은 다음에 퀘스트를 읽을 때 맞춰진다 */ }
+    });
     onGo(() => setScreen('game'));
     // [stated] **강퇴당하면 홈으로 보내고 알린다**
     // [stated] **화면과 상관없이** 받는다 (결과 화면에서도)
@@ -103,7 +113,7 @@ export default function App(){
     return () => { onRoom(null); onGo(null); onKicked(null); onRoomGone(null); onAgainMsg(null); onModeMsg(null);
       onAgainAsk(null); onAgainNo(null); onMatchCoin(null); };
   }, []);
-  useEffect(() => { if (screen === 'game') setGain(0); }, [screen]);
+  useEffect(() => { if (screen === 'game'){ setGain(0); setGainXp(0); } }, [screen]);
   // 지금 판이 어느 단계인가 (게임 화면이 알려준다). 나가기 창이 전투 전인지 보고 안내를 바꾼다
   const [gPhase, setGPhase] = useState(PH_READY);
   useEffect(() => { if (screen === 'game') setGPhase(PH_READY); }, [screen]);
@@ -254,8 +264,10 @@ export default function App(){
       // [stated] **친구방 결과 화면에서 뒤로가기 = [방으로]** (2026-11-01) — 예전엔 홈으로 가서 확인 없이 방을 나갔다
       // 빠른 대전이면 3판마다 전면 광고 뒤에 (`leaveResult` 가 빠른 대전인지 본다 — 친구방은 바로 넘어간다)
       if (screen === 'result'){ leaveResultRef.current(getRoom() && backToRoomRef.current ? backToRoomRef.current : goHome); return true; }
+      // [stated] 출석·레벨 보상 화면도 (2026-12-06) — 목록에 없으면 뒤로가기가 아무 일도 안 한다
       if (screen === 'result' || screen === 'ranks' || screen === 'friends'
-          || screen === 'shop' || screen === 'costume' || screen === 'quests' || screen === 'mail'){
+          || screen === 'shop' || screen === 'costume' || screen === 'quests' || screen === 'mail'
+          || screen === 'attend' || screen === 'levels'){
         goHome(); return true;
       }
       // [stated] 홈에서도 **종료 확인 창**이 떠야 한다.
@@ -508,12 +520,16 @@ export default function App(){
                                      onFriends={() => setScreen('friends')}
                                      onQuests={() => setScreen('quests')}
                                      onMail={() => setScreen('mail')}
+                                     onAttend={() => setScreen('attend')}
+                                     onLevels={() => setScreen('levels')}
                                      onShop={() => setScreen('shop')}
                                      onCostume={() => setScreen('costume')} />}
       {screen === 'ranks'    && <RankBoard kind={rankKind} onBack={goHome} />}
       {screen === 'friends'  && <Friends onBack={goHome} />}
       {screen === 'quests'   && <Quests onBack={qSearch ? () => setScreen('home') : goHome} search={qSearch ? search : null} />}
       {screen === 'mail'     && <Mailbox onBack={goHome} />}
+      {screen === 'attend'   && <Attend onBack={goHome} />}
+      {screen === 'levels'   && <Levels onBack={goHome} />}
       {screen === 'shop'     && <Shop onBack={goHome} />}
       {screen === 'costume'  && <Costume onBack={goHome} />}
       {/* [stated] **빠른 매칭과 방은 길이 다르다.** 한 화면에서 갈래를 나누다 계속 샜다 */}
@@ -530,7 +546,7 @@ export default function App(){
       {screen === 'game'     && <GameCanvas session={session} onExit={goHome}
                                           onBack={() => setAskQuit(true)} onFinish={onFinish} onAgain={onAgain} onMode={onMode} onTuto={goHome}
                                           onPhaseChange={setGPhase} />}
-      {screen === 'result'   && <Result result={result} summary={summary} score={score} session={session} host={isHost} gain={gain}
+      {screen === 'result'   && <Result result={result} summary={summary} score={score} session={session} host={isHost} gain={gain} gainXp={gainXp}
                                        waiting={againWait} paused={!!againAsk}
                                        autoHome={!(getRoom() && (session?.mode === 'create' || session?.mode === 'join'))}
                                        onAuto={() => {
@@ -619,6 +635,8 @@ export default function App(){
                            }}
                            onStay={() => setAskQuit(false)} />}
       {exitHint && <p className="exit-hint">{t('quit.again')}</p>}
+      {/* [stated] 레벨업 창 — 어느 화면 위에든. 게임 중·첫 화면·빠른 매칭이 잡힌 동안(VS 화면)은 기다린다 */}
+      <LevelUp hold={screen === 'game' || screen === 'splash' || screen === 'login' || !!(search && FOUND.has(search.stage))} />
     </>
   );
 }

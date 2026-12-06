@@ -286,11 +286,12 @@ export default function Shop({ onBack }){
     if (busy) return;
     setBusy(true); setNote('');
     const r = await buyTicket(soc);
-    // [stated] 꽉 차 있어도 **얹어서** 사지므로 `full` 은 이제 서버가 안 돌려준다.
-    // 막는 것은 하루 상한(`capped`)과 코인 부족(`poor`) 둘뿐이다
+    // [stated] 꽉 차 있어도 **얹어서** 산다 — 다만 일반 티켓은 **들고 있는 최대 10장** (2026-12-06, `full`).
+    // 그 밖에 막는 것은 하루 상한(`capped`)과 코인 부족(`poor`)
     setNote(t(r && r.ok ? 'shop.bought'
       : (r && r.why === 'poor' ? 'shop.poor'
-      : (r && r.why === 'capped' ? 'shop.capped' : 'q.fail'))));
+      : (r && r.why === 'capped' ? 'shop.capped'
+      : (r && r.why === 'full' ? 'shop.tkFull' : 'q.fail')))));
     apply(await refreshCoin());
     setBusy(false);
   };

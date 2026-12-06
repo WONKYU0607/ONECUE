@@ -13,6 +13,7 @@ import { createSoccerAI, soccerLevel } from '../src/game/soccer-ai.js';
 import { BOTS, pickBot } from './bots.js';
 import * as store from './store.js';
 import { matchCoin } from '../src/state/quests.js';
+import { matchXp } from '../src/state/level.js';
 import { forfeit, setOff, resetForNextRound, newState } from '../src/game/sim.js';
 import { alert, bug, hookProcess, setStatus, setTickProbe, startWatch, alarmWhy, alertStats } from './alert.js';
 import * as pay from './pay.js';
@@ -456,7 +457,7 @@ class Room {
     return store.readPlayers(uids).then(m => {
       this.seats.forEach((seat, i) => {
         const v = seat && seat.uid && m.get(seat.uid);
-        if (v){ this.preScore[i] = { score: v.score[kind], streak: v.streak[kind] }; this.preOk.add(i); }
+        if (v){ this.preScore[i] = { score: v.score[kind], streak: v.streak[kind], xp: v.xp, lvGot: v.lvGot }; this.preOk.add(i); }
       });
     });
   }
@@ -545,7 +546,7 @@ class Room {
         rows.push({
           uid: seat.uid, kind, result: win ? 'win' : 'lose',
           score: Math.max(0, before.score + delta),
-          streak, bot: seat.bot, slot: i, noCoin
+          streak, bot: seat.bot, slot: i, noCoin, xpPre: before.xp, lvGot: before.lvGot
         });
         continue;
       }
@@ -563,7 +564,8 @@ class Room {
         score: Math.max(0, before.score + d.delta),      // [stated] 하한 0
         streak: res === 'win' ? before.streak + 1 : 0,
         // 봇에게는 코인을 주지 않는다 (`writeResults` 가 본다)
-        bot: seat.bot, slot: i, noCoin
+        bot: seat.bot, slot: i, noCoin,
+        xpPre: before.xp, lvGot: before.lvGot           // 판 전 경험치 — 지금 잡아 둔다(쓰는 사이 다음 판이 덮을 수 있다)
       });
     }
     // [stated] 장애 알림 — 판 전 점수를 못 읽어 **조용히 건너뛰던** 사람. 그 판 점수·전적·코인이 없다
@@ -580,7 +582,12 @@ class Room {
           if (r.bot || r.noCoin) continue;
           const ws = this.seats[r.slot] && this.seats[r.slot].ws;
           if (ws && ws.readyState === 1){
-            try { ws.send(JSON.stringify({ t: 'coin', n: matchCoin(r.result, r.streak) })); } catch { /* 무시 */ }
+            // [stated] **경험치도 같이** (2026-12-06) — 받은 것(`xp`)과, 판 전 값을 읽어 뒀으면 지금 누적(`xpNow`)·받은 레벨(`lvGot`).
+            // 앱은 그걸로 레벨이 올랐는지 보고 `lvl` 로 보상을 받는다 (판정은 그때 서버가 다시 한다)
+            const xp = matchXp(r.result);
+            const known = typeof r.xpPre === 'number';
+            try { ws.send(JSON.stringify({ t: 'coin', n: matchCoin(r.result, r.streak), xp,
+                                           ...(known ? { xpNow: r.xpPre + xp, lvGot: Math.max(1, r.lvGot | 0) } : {}) })); } catch { /* 무시 */ }
           }
         }
       })
@@ -950,7 +957,8 @@ class Room {
         nick: (v && v.nick) || (Array.isArray(st.nick) ? st.nick[i] : '') || '',
         score: (v && v.score && v.score[kind]) != null ? v.score[kind] : null,
         streak: (v && v.streak && v.streak[kind]) | 0,
-        record: (v && v.record && v.record[kind]) || null
+        record: (v && v.record && v.record[kind]) || null,
+        lv: (v && v.lv) || null                         // [stated] 레벨 (2026-12-06)
       }));
       this.send({ t: 'vs', kind, ffa: !!st.ffa, rows });
     }).catch(bug('VS 화면 정보'));
@@ -1153,6 +1161,9 @@ function onHttp(req, res){
       // [stated] 광고를 끝까지 봤다 → 그 모드 티켓 한 장 (하루 5번, 개인전 판수 풀기는 3번).
       // AdMob 확인이 켜져 있으면 **AdMob 이 이 광고 번호(`n`)로 알려 온 것만** 준다 (`adClaim`)
       if (act === 'ad')    return store.adClaim(me, q.get('kind') || '', q.get('n') || '', AD_SSV);
+      // [stated] 레벨 보상 받기 · 월 출석 (2026-12-06) — 받을 자격은 서버가 자기 값으로 판정한다
+      if (act === 'lvl')   return store.claimLevel(me);
+      if (act === 'att')   return store.claimAttend(me);
       // **검사 전용** — 가짜 저장소에 값을 얹는다. `E2E_DEBUG=1` 이고 가짜 저장소일 때만 (Render 에는 둘 다 없다)
       if (act === '__put' && process.env.E2E_DEBUG === '1'){
         try { return store.fakePut(me, JSON.parse(q.get('v') || '{}')); } catch { return { ok: false }; }
