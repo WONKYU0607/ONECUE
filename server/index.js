@@ -3,7 +3,7 @@
 import { createServer } from 'http';
 import { WebSocketServer } from 'ws';
 import { Server } from '../src/game/net.js';
-import { PROTO_VER, COLOR_COUNT, teamOf, PH_PLAY, PH_OVER, PH_READY, readyLimit, setArena } from '../src/game/config.js';
+import { PROTO_VER, COLOR_COUNT, teamOf, PH_PLAY, PH_OVER, PH_READY, readyLimit, setArena, MAXHP } from '../src/game/config.js';
 import { scoreDelta } from '../src/game/score.js';
 import { ffaResult } from '../src/game/ffa.js';
 import { fromWeb } from './webgate.js';
@@ -14,11 +14,13 @@ import { BOTS, pickBot } from './bots.js';
 import * as store from './store.js';
 import { matchCoin } from '../src/state/quests.js';
 import { matchXp } from '../src/state/level.js';
+import { matchAch } from '../src/state/achieve.js';
 import { forfeit, setOff, resetForNextRound, newState } from '../src/game/sim.js';
 import { alert, bug, hookProcess, setStatus, setTickProbe, startWatch, alarmWhy, alertStats } from './alert.js';
 import * as pay from './pay.js';
 import { deflateSync } from 'zlib';
 import { frameEncoder, encodeFrame, frameSent, decodeIn, decodeIns, encodePong, packBundle, W_IN, W_INS, W_SNAP } from '../src/net/wire.js';
+
 // [stated] **틱 프레임 묶어 보내기** (2026-11-02 트래픽·서버 CPU 줄이기) — 새 앱(`w=3`)에는 프레임을 이만큼씩 묶는다.
 // 재 보니 서버 CPU 의 절반 가까이가 '소켓에 쓰기'(1초에 60번 × 사람 수)였다. 묶으면 그만큼 줄고 보내는 양도 준다.
 // 화면 매끄러움은 1·2·3 이 같았다(상대가 0~2px 더 뒤에 보일 뿐). 기본 3(50ms 에 한 번). Render 환경변수 `DUEL_BUNDLE` 로 바꾼다 — 1 이면 안 묶는다
@@ -457,7 +459,7 @@ class Room {
     return store.readPlayers(uids).then(m => {
       this.seats.forEach((seat, i) => {
         const v = seat && seat.uid && m.get(seat.uid);
-        if (v){ this.preScore[i] = { score: v.score[kind], streak: v.streak[kind], xp: v.xp, lvGot: v.lvGot }; this.preOk.add(i); }
+        if (v){ this.preScore[i] = { score: v.score[kind], streak: v.streak[kind], xp: v.xp, lvGot: v.lvGot, ach: v.ach }; this.preOk.add(i); }
       });
     });
   }
@@ -546,7 +548,8 @@ class Room {
         rows.push({
           uid: seat.uid, kind, result: win ? 'win' : 'lose',
           score: Math.max(0, before.score + delta),
-          streak, bot: seat.bot, slot: i, noCoin, xpPre: before.xp, lvGot: before.lvGot
+          streak, bot: seat.bot, slot: i, noCoin, xpPre: before.xp, lvGot: before.lvGot,
+          ach: matchAch(st, i, win ? 'win' : 'lose', teamOf(i, st.n), MAXHP), achPre: before.ach
         });
         continue;
       }
@@ -565,7 +568,8 @@ class Room {
         streak: res === 'win' ? before.streak + 1 : 0,
         // 봇에게는 코인을 주지 않는다 (`writeResults` 가 본다)
         bot: seat.bot, slot: i, noCoin,
-        xpPre: before.xp, lvGot: before.lvGot           // 판 전 경험치 — 지금 잡아 둔다(쓰는 사이 다음 판이 덮을 수 있다)
+        xpPre: before.xp, lvGot: before.lvGot,          // 판 전 경험치 — 지금 잡아 둔다(쓰는 사이 다음 판이 덮을 수 있다)
+        ach: matchAch(st, i, res, teamOf(i, st.n), MAXHP), achPre: before.ach   // [stated] 업적 통계 (2026-12-06)
       });
     }
     // [stated] 장애 알림 — 판 전 점수를 못 읽어 **조용히 건너뛰던** 사람. 그 판 점수·전적·코인이 없다
@@ -958,7 +962,8 @@ class Room {
         score: (v && v.score && v.score[kind]) != null ? v.score[kind] : null,
         streak: (v && v.streak && v.streak[kind]) | 0,
         record: (v && v.record && v.record[kind]) || null,
-        lv: (v && v.lv) || null                         // [stated] 레벨 (2026-12-06)
+        lv: (v && v.lv) || null,                        // [stated] 레벨 (2026-12-06)
+        title: (v && v.title) || ''                     // [stated] 칭호 (2026-12-06) — 사람은 장착한 것, 봇은 깬 업적 중 하나
       }));
       this.send({ t: 'vs', kind, ffa: !!st.ffa, rows });
     }).catch(bug('VS 화면 정보'));
@@ -1164,6 +1169,8 @@ function onHttp(req, res){
       // [stated] 레벨 보상 받기 · 월 출석 (2026-12-06) — 받을 자격은 서버가 자기 값으로 판정한다
       if (act === 'lvl')   return store.claimLevel(me);
       if (act === 'att')   return store.claimAttend(me, q.get('day') || '');
+      // [stated] 칭호 장착 (2026-12-06) — 깬 업적의 칭호만 (서버가 판정한다). 빈 값이면 벗는다
+      if (act === 'title') return store.setTitle(me, q.get('id') || '');
       // **검사 전용** — 가짜 저장소에 값을 얹는다. `E2E_DEBUG=1` 이고 가짜 저장소일 때만 (Render 에는 둘 다 없다)
       if (act === '__put' && process.env.E2E_DEBUG === '1'){
         try { return store.fakePut(me, JSON.parse(q.get('v') || '{}')); } catch { return { ok: false }; }

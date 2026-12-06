@@ -12,6 +12,8 @@ import { t } from '../i18n/index.js';
 import { tryOf } from '../state/tryskin.js';
 import { getVsOffset } from '../state/vslayout.js';
 import { sfx } from '../game/audio.js';
+import { ACH_BY } from '../state/achieve.js';
+import { achName } from './achText.js';
 
 // [stated] **3초짜리 막대가 다 줄면 들어간다.** 탭을 기다리면 안 누르는 사람은 영영 안 들어간다
 const SHOW_MS = 3000;
@@ -294,6 +296,9 @@ export default function VsIntro({ vs, mySlot, onDone }){
         <Portrait kind={kind} color={color} zoom={zoom} skin={skin} />
         <span className="vs-info">
           <b className="vs-nick">{r.nick || (r.bot ? 'AI' : '-')}</b>
+          {/* [stated] 칭호 (2026-12-06) — 장착한 것만. 등급마다 색 (모르는 칭호·없으면 줄을 안 만든다) */}
+          {r.title && ACH_BY.has(r.title)
+            ? <span className={'vs-title rar' + ACH_BY.get(r.title).r}>{achName(r.title)}</span> : null}
           <span className="vs-score">
             <i className="vs-cup" />{r.score == null ? '-' : (r.score | 0).toLocaleString()}
           </span>

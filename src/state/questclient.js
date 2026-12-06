@@ -10,6 +10,7 @@ import { loadView, saveView, viewAt, myUid } from './viewcache.js';
 import { isCleared, modeKey } from './progress.js';
 import { setOwned } from './tryskin.js';
 import { setLevelData, flushAttend, attPendCoin } from './levelclient.js';
+import { setAchData } from './achclient.js';
 
 const HTTP = serverUrl.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
 
@@ -98,6 +99,7 @@ async function readQuestNow(){
     // [stated] 레벨·출석 (2026-12-06) — 레벨이 받은 것보다 높으면 여기서 보상을 받으러 간다
     setLevelData({ xp: r.xp, lvGot: r.lvGot, att: r.att });
     flushAttend();                     // 서버에 닿았다 — 못 보낸 출석이 있으면 지금 보낸다
+    if (r.ach) setAchData(r.ach);      // [stated] 업적 통계 · 장착한 칭호 (2026-12-06)
     // 받기 전에 보낸 초는 이번 값에 들어 있다 — 그만큼은 더 얹지 않는다
     sentSec = Math.max(0, sentSec - s0);
   } else if (r && r.auth) qdata = null;       // 로그인이 풀렸다 — 남의 점을 켜 두지 않는다
@@ -178,6 +180,8 @@ export const adTicket = (kind, n = '') => ask({ act: 'ad', kind, ...(n ? { n } :
 export const claimLevelNow = () => ask({ act: 'lvl' });
 /** [stated] 오늘 출석을 서버에 보낸다 — 그 날짜(`day`)로 받는다 (`levelclient.js` 의 `claimAttendLocal` · `flushAttend` 를 쓸 것) */
 export const claimAttendNow = day => ask(day ? { act: 'att', day } : { act: 'att' });
+/** [stated] 칭호 장착 — 빈 값이면 벗는다 (`achclient.js` 의 `equipTitle` 을 쓸 것) */
+export const claimTitleNow = id => ask({ act: 'title', id: String(id || '') });
 /** 코인으로 티켓을 산다 */
 export const buyTicket = (soccer = false) =>
   ask({ act: 'buy', what: 'ticket', soccer: soccer ? '1' : '0' });

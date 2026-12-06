@@ -18,6 +18,9 @@ import { GUN_SKINS, MELEE_SKINS, SOCCER_SKINS, MELEE_ARENAS, coinSkinsOf, coinAr
   MEL_PREV_IMG, MEL_PREV_FW, MEL_PREV_FH, MEL_PREV_COLS, MEL_PREV_ROWS_N,
   PREV_IMG, PREV_FW, PREV_FH, PREV_COLS, PREV_ROWS_N } from '../../game/skins.js';
 import { t } from '../../i18n/index.js';
+import TitleList from '../TitleList.jsx';
+import { ACH, achDone } from '../../state/achieve.js';
+import { achNow, onAch } from '../../state/achclient.js';
 
 // 상점과 같은 미리보기 시트를 쓴다. 여기서는 **대기 자세 한 칸**만 보여준다
 // [stated] **스킨이 칸 정가운데에** — 예전엔 창을 칸 가운데(고정 자리)에 두어, 그림마다 캐릭터가
@@ -62,6 +65,11 @@ function Thumb({ sh, row }){
 export default function Costume({ onBack }){
   const [color, setC] = useState(getColor());
   const [, bump] = useState(0);
+  // [stated] **칭호 칸을 따로** (2026-12-06) — 위쪽 두 칸: 코스튬 · 칭호(얻은 수)
+  const [tab, setTab] = useState('cos');
+  useEffect(() => onAch(() => bump(x => x + 1)), []);
+  const achS = achNow().s;
+  const gotN = ACH.filter(a => achDone(achS, a)).length;
 
   setInnerBack(NO_INNER);
   // **내가 건 것일 때만** 푼다 — 그냥 null 로 지우면 먼저 그려진 홈의 것까지 지워진다 (`back.js`)
@@ -75,7 +83,14 @@ export default function Costume({ onBack }){
       <div className="shop-head">
         <button className="shop-btn" onClick={onBack}>{t('common.back')}</button>
       </div>
+      <div className="shop-chips cost-tabs">
+        <button className={'shop-chip' + (tab === 'cos' ? ' on' : '')} onClick={() => setTab('cos')}>{t('cost.tab.cos')}</button>
+        <button className={'shop-chip cost-ttab' + (tab === 'title' ? ' on' : '')} onClick={() => setTab('title')}>
+          {t('cost.tab.title')}<span className="cost-tn">{gotN}/{ACH.length}</span>
+        </button>
+      </div>
 
+      {tab === 'title' ? <TitleList /> : <>
       {/* [stated] 기본 색 — 프로필에서 옮겨왔다. 미리보기는 **오른쪽 끝 여백**으로 */}
       <div className="cost-sec">
         <span className="cost-h">{t('cost.base')}</span>
@@ -179,6 +194,7 @@ export default function Costume({ onBack }){
           })}
         </div>
       </div>
+      </>}
     </div>
   );
 }

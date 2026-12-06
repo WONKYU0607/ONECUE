@@ -14,7 +14,7 @@ import useOverlayBack from './useOverlayBack.js';
 
 // 별가루 자리 — 문장 둘레 타원에 고르게 (그릴 때마다 바뀌지 않게 미리 정해 둔다)
 const RAINBOW = ['#ff4d6d', '#ff9f1c', '#ffe14d', '#4dff88', '#3ec8ff', '#7a6bff', '#e15cff'];
-const SPARKS = Array.from({ length: 20 }, (_, i) => {
+const SPARKS = Array.from({ length: 20 }, (_, i) => {   // ok: 별가루 개수 (인원수 아님)
   const ang = (i * 18 + (i % 2 ? 8 : -5)) * Math.PI / 180;
   const rx = [128, 100, 116][i % 3], ry = [60, 48, 54][i % 3];
   return { x: Math.round(Math.cos(ang) * rx), y: Math.round(Math.sin(ang) * ry),

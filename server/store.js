@@ -199,7 +199,7 @@ export async function readPlayers(uids){
       out.set(u, { nick: d.nick || '',
         score: { gun: d.gun ?? 1000, melee: d.melee ?? 1000, soccer: d.soccer ?? 0 },
         streak: { gun: d.sgun | 0, melee: d.smelee | 0, soccer: d.ssoccer | 0 },
-        xp: d.xp | 0, lvGot: d.lvGot | 0 });
+        xp: d.xp | 0, lvGot: d.lvGot | 0, ach: achPre(d) });
     }
     return out;
   }
@@ -222,7 +222,8 @@ export async function readPlayers(uids){
                   soccer: (d && d.streak && d.streak.soccer) | 0 },
         // [stated] 판 전 경험치·받은 레벨 — 결과 화면에서 **레벨이 올랐는지** 바로 알려 주려고 (2026-12-06).
         // 읽기는 그대로다(점수를 읽는 김에 같이)
-        xp: (d && d.xp) | 0, lvGot: (d && d.lvGot) | 0
+        xp: (d && d.xp) | 0, lvGot: (d && d.lvGot) | 0,
+        ach: achPre(d)                         // [stated] 업적 — 최고 연승·최고 점수 (판 뒤에 큰 쪽을 적는다)
       });
     });
   } catch (e){
@@ -231,6 +232,18 @@ export async function readPlayers(uids){
   return out;
 }
 
+/** 판 전에 읽어 두는 업적 최고치 — `{ bs: 최고 연승, bg·bm: 총격전·칼전 최고 점수 }` */
+function achPre(d){
+  const a = (d && d.ach) || {};
+  return { bs: a.bs | 0, bg: a.bg | 0, bm: a.bm | 0 };
+}
+/** 업적 통계를 낼 문서 모양 — 가짜 저장소는 점수·연승 칸이 평평하다(`gun`·`sgun`) */
+function achView(v){
+  if (!v) return {};
+  if (!FAKE) return v;
+  return { ...v, score: { gun: v.gun, melee: v.melee, soccer: v.soccer },
+           streak: { gun: v.sgun | 0, melee: v.smelee | 0, soccer: v.ssoccer | 0 } };
+}
 /** 문서 하나에서 이 종목 점수 — `readPlayers` 와 **같은 기본값**(총·칼 1000, 축구 0). 가짜 저장소는 칸이 평평하다 */
 function scoreFor(v, kind){
   const dflt = kind === 'soccer' ? 0 : 1000;
@@ -239,6 +252,20 @@ function scoreFor(v, kind){
 }
 
 /** 판이 끝나면 점수를 쓴다. **여러 명을 한 번에** (묶음 쓰기 1회) */
+/** 판 한 줄의 업적 쓰기 — `{ c: {통계: 더할 값}, bs?, bg?, bm? }`. 바뀔 게 없으면 null.
+ *  `r.ach` 는 판에서 센 것(`writeRows`), `r.achPre` 는 판 전 최고치(`readPlayers`) */
+function achPatch(r){
+  const out = {};
+  const c = {};
+  for (const [k, n] of Object.entries(r.ach || {})) if ((n | 0) > 0) c[k] = n | 0;
+  if (Object.keys(c).length) out.c = c;
+  const pre = r.achPre || { bs: 0, bg: 0, bm: 0 };
+  if ((r.streak | 0) > (pre.bs | 0)) out.bs = r.streak | 0;
+  const best = r.kind === 'gun' ? 'bg' : (r.kind === 'melee' ? 'bm' : '');
+  if (best && (r.score | 0) > (pre[best] | 0)) out[best] = r.score | 0;
+  return Object.keys(out).length ? out : null;
+}
+
 export async function writeResults(rows){
   if (FAKE){
     for (const r of rows){
@@ -248,6 +275,16 @@ export async function writeResults(rows){
       d['s' + kind] = Math.max(0, r.streak | 0);
       d.n = (d.n | 0) + 1;
       if (!r.bot && !r.noCoin){ d.coin = (d.coin | 0) + matchCoin(r.result, r.streak); d.xp = (d.xp | 0) + matchXp(r.result); }
+      // 진짜 저장소와 같은 모양으로 전적·업적을 쌓는다
+      const rec = { ...(d.record || {}) }, one = { w: 0, l: 0, d: 0, ...(rec[kind] || {}) };
+      one[r.result === 'win' ? 'w' : (r.result === 'lose' ? 'l' : 'd')]++;
+      rec[kind] = one; d.record = rec;
+      const a = achPatch(r);
+      if (a){
+        const cur = d.ach || {}, c = { ...(cur.c || {}) };
+        for (const [k, n] of Object.entries(a.c || {})) c[k] = (c[k] | 0) + n;
+        d.ach = { ...cur, ...a, c };
+      }
       FAKE.set(r.uid, d);
     }
     return true;
@@ -274,6 +311,12 @@ export async function writeResults(rows){
       // [stated] **경험치도 같은 자리에서** (2026-12-06) — 이기면 30, 지거나 비기면 15. 코인과 같은 사람만 받는다.
       // 더하기로 쓰므로 읽기가 없다. 봇은 `xp` 칸을 안 쓰고 전적으로 레벨을 정한다(`xpOfDoc`)
       if (!r.bot && !r.noCoin) patch.xp = FieldValue.increment(matchXp(r.result));
+      // [stated] **업적 통계** (2026-12-06) — 같은 쓰기에 얹는다(읽기 없음). 세는 것은 더하기, 최고치는 판 전 값과 견준 큰 쪽
+      const a = achPatch(r);
+      if (a){
+        patch.ach = { ...a };
+        if (a.c) patch.ach.c = Object.fromEntries(Object.entries(a.c).map(([k, n]) => [k, FieldValue.increment(n)]));
+      }
       batch.set(db.doc('players/' + r.uid), patch, { merge: true });
     }
     await batch.commit();
@@ -1011,6 +1054,12 @@ export async function seedBots(bots){
 
 /** [stated] 매칭되면 **서로의 공개 정보**를 보여준다 — 닉네임·점수·전적.
  *  여러 명을 **한 번에** 읽는다(`getAll`) — 하나씩 읽으면 인원수만큼 왕복이 생긴다 */
+/** VS 화면에 보일 칭호 — 사람은 장착한 것(깬 업적일 때만), 봇은 깬 업적 중에서 정해진 하나 */
+function titleOfDoc(uid, v){
+  const s = achStats(achView(v));
+  if (v && v.bot) return botTitle(s, uid);
+  return titleOk(s, v && v.title) ? String(v.title) : '';
+}
 export async function publicOf(uids){
   const list = (uids || []).map(u => String(u || ''));
   const out = list.map(() => null);
@@ -1018,8 +1067,10 @@ export async function publicOf(uids){
   if (FAKE) return list.map(u => {
     if (!u) return null;
     const d = FAKE.get(u) || {};
+    const rec = d.record || {};
     return { nick: d.nick || '', score: { gun: d.gun ?? 1000, melee: d.melee ?? 1000, soccer: d.soccer ?? 0 },
-             streak: {}, record: { gun: null, melee: null, soccer: null }, lv: levelOf(d.xp | 0).lv };
+             streak: {}, record: { gun: rec.gun || null, melee: rec.melee || null, soccer: rec.soccer || null },
+             lv: levelOf(xpOfDoc(d)).lv, title: titleOfDoc(u, d) };
   });
   if (!db) return out;
   const want = [...new Set(list.filter(Boolean))];
@@ -1037,7 +1088,8 @@ export async function publicOf(uids){
         score: v.score || {},
         streak: v.streak || {},
         record: { gun: rec.gun || null, melee: rec.melee || null, soccer: rec.soccer || null },
-        lv: levelOf(xpOfDoc(v)).lv            // [stated] VS 화면에 레벨 (봇은 전적으로)
+        lv: levelOf(xpOfDoc(v)).lv,           // [stated] VS 화면에 레벨 (봇은 전적으로)
+        title: titleOfDoc(u, v)               // [stated] VS 화면에 칭호 (2026-12-06)
       };
     });
   } catch (e){
@@ -1140,6 +1192,7 @@ import {
   AD_DAY_MAX, AD_FFA_MAX, TICKET_HOLD
 } from '../src/state/quests.js';
 import { XP_QUEST, matchXp, xpOfDoc, levelOf, levelReward, attReward, attDays } from '../src/state/level.js';
+import { achStats, titleOk, botTitle } from '../src/state/achieve.js';
 
 // **검사 전용** — `E2E_FAKE_STORE=1` 이면 파이어스토어 없이 같은 코드를 돌린다.
 // 트랜잭션 흉내: 문서를 꺼내 주고, 쓰면 합쳐 넣는다 (한 번에 한 사람만 쓰므로 충분하다)
@@ -1186,6 +1239,40 @@ async function withDoc(uid, fn){
     return out;
   }
   return db.runTransaction(tx => fn(tx, db));
+}
+
+// ── [stated] 업적·칭호 (2026-12-06) ─────────────────────────────
+/** 트랜잭션 안에서 업적 카운터를 더한 `ach` 칸 전체 (읽은 값 + 더할 값 — 칸을 통째로 쓴다) */
+function achAdd(v, add){
+  const cur = (v && v.ach && typeof v.ach === 'object') ? v.ach : {};
+  const c = { ...(cur.c || {}) };
+  for (const [k, n] of Object.entries(add)) c[k] = (c[k] | 0) + (n | 0);
+  return { ...cur, c };
+}
+/** 앱에 보내는 업적 — `{ s: 통계, title: 장착한 칭호(못 쓰게 됐으면 '') }` */
+function achOf(v){
+  const s = achStats(achView(v));
+  return { s, title: titleOk(s, v && v.title) ? String(v.title) : '' };
+}
+/** [stated] **칭호 장착** — 깬 업적의 칭호만. 빈 값이면 벗는다. 장착은 서버가 쥔다(VS 화면에 상대에게도 보인다) */
+export async function setTitle(uid, id = ''){
+  if (!isOn() || !uid) return { ok: false, why: 'bad' };
+  const want = String(id || '').slice(0, 24);
+  try {
+    return await withDoc(uid, async (tx, dbx) => {
+      const ref = dbx && dbx.doc('players/' + uid);
+      const d = await tx.get(ref);
+      const v = d.exists ? d.data() : {};
+      const s = achStats(achView(v));
+      if (want && !titleOk(s, want)) return { ok: false, why: 'locked', ach: achOf(v) };
+      const patch = { title: want };
+      tx.set(ref, patch, whole(patch));
+      return { ok: true, ach: { s, title: want } };
+    });
+  } catch (e){
+    fail('warn', 'title', '칭호 장착 실패', e, `계정 ${uid}`);
+    return { ok: false, why: 'err' };
+  }
 }
 
 const MAIL_KEEP = 30;                 // 우편함은 최근 것만 남긴다 (문서가 커지면 읽기가 무거워진다)
@@ -1244,7 +1331,8 @@ export async function readQuest(uid){
         buy: v.buy && v.buy.day === dayKey() ? v.buy : { day: dayKey(), tk: 0, soc: 0 },
         // [stated] 레벨·월 출석 (2026-12-06) — 레벨은 받은 것(`lvGot`)보다 높으면 앱이 `lvl` 로 받는다
         xp: Math.max(0, v.xp | 0), lvGot: Math.max(1, v.lvGot | 0),
-        att: attOf(v)
+        att: attOf(v),
+        ach: achOf(v)                     // [stated] 업적 통계 · 장착한 칭호 (2026-12-06)
       };
     });
   } catch (e){
@@ -1376,6 +1464,7 @@ export async function claimQuest(uid, p, id = ''){
       const coinNow = (v.coin | 0) + coin;
       const xpNow = Math.max(0, v.xp | 0) + took * XP_QUEST;
       const patch = { coin: coinNow, qd: per.d, qw: per.w, qm: per.m, mail: box, xp: xpNow };
+      if (took > 0) patch.ach = achAdd(v, { q: took });          // [stated] 업적 '퀘스트 보상 받기'
       tx.set(ref, patch, whole(patch));
       return { ok: true, coin, total: coinNow, xpAdd: took * XP_QUEST, xp: xpNow, lvGot: Math.max(1, v.lvGot | 0) };
     });
@@ -1588,7 +1677,8 @@ export async function claimAttend(uid, day = ''){
       const n = n0 + 1, coin = attReward(n);
       const coinNow = total + coin;
       const att = { m, n, last: d, ad: false };
-      const patch = { coin: coinNow, att };
+      // [stated] 업적 '누적 출석' — 이번 달 칸 수와 따로 센다 (달이 바뀌어도 이어진다)
+      const patch = { coin: coinNow, att, ach: achAdd(v, { att: 1 }) };
       tx.set(ref, patch, whole(patch));
       return { ok: true, coin, total: coinNow, att: { ...attOf({ att }), day: today } };
     });
