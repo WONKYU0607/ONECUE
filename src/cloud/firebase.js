@@ -223,7 +223,7 @@ export async function reauthForDelete(){
 // [stated] **코인·등수 기록도 지운다** (2026-11-01) — 계정 삭제(`account.js`)는 지우는데 로그아웃은 빠뜨려,
 // 다음 계정 화면에 앞 계정의 코인·우편 빨간 점·등수가 서버 답이 올 때까지(서버가 자면 계속) 남았다
 const ACCOUNT_KEYS = ['duel.play.v2', 'duel.profile.v1', 'duel.progress.v2', 'duel.tryskin', 'duel.sid',
-                      'duel.coin.v1', 'duel.rank.v1', 'duel.noads', 'duel.lv.v1'];
+                      'duel.coin.v1', 'duel.rank.v1', 'duel.noads', 'duel.lv.v1', 'duel.attpend.v1'];
 export async function logOut(){
   await signOutAll();
   for (const k of ACCOUNT_KEYS){ try { localStorage.removeItem(k); } catch { /* 무시 */ } }

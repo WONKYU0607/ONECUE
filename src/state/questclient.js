@@ -9,7 +9,7 @@ import { PERIODS, questsOf, claimable, keyOf, emptyPeriod, AI_STAGE_MAX } from '
 import { loadView, saveView, viewAt, myUid } from './viewcache.js';
 import { isCleared, modeKey } from './progress.js';
 import { setOwned } from './tryskin.js';
-import { setLevelData } from './levelclient.js';
+import { setLevelData, flushAttend, attPendCoin } from './levelclient.js';
 
 const HTTP = serverUrl.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
 
@@ -97,6 +97,7 @@ async function readQuestNow(){
     if (Array.isArray(r.aiPaid)) setAiPaid(r.aiPaid);
     // [stated] 레벨·출석 (2026-12-06) — 레벨이 받은 것보다 높으면 여기서 보상을 받으러 간다
     setLevelData({ xp: r.xp, lvGot: r.lvGot, att: r.att });
+    flushAttend();                     // 서버에 닿았다 — 못 보낸 출석이 있으면 지금 보낸다
     // 받기 전에 보낸 초는 이번 값에 들어 있다 — 그만큼은 더 얹지 않는다
     sentSec = Math.max(0, sentSec - s0);
   } else if (r && r.auth) qdata = null;       // 로그인이 풀렸다 — 남의 점을 켜 두지 않는다
@@ -175,8 +176,8 @@ export const buySkin = (kind, id) => ask({ act: 'buy', what: 'skin', kind, id: S
 export const adTicket = (kind, n = '') => ask({ act: 'ad', kind, ...(n ? { n } : {}) });
 /** [stated] 레벨 보상 받기 — 받을 레벨은 서버가 자기 경험치로 판정한다 (`levelclient.js` 가 부른다) */
 export const claimLevelNow = () => ask({ act: 'lvl' });
-/** [stated] 오늘 출석 (`levelclient.js` 의 `claimAttend` 를 쓸 것) */
-export const claimAttendNow = () => ask({ act: 'att' });
+/** [stated] 오늘 출석을 서버에 보낸다 — 그 날짜(`day`)로 받는다 (`levelclient.js` 의 `claimAttendLocal` · `flushAttend` 를 쓸 것) */
+export const claimAttendNow = day => ask(day ? { act: 'att', day } : { act: 'att' });
 /** 코인으로 티켓을 산다 */
 export const buyTicket = (soccer = false) =>
   ask({ act: 'buy', what: 'ticket', soccer: soccer ? '1' : '0' });
@@ -208,11 +209,13 @@ function readCoin(){
   try {
     const v = JSON.parse(localStorage.getItem(CKEY) || 'null');
     if (!v || typeof v.c !== 'number') return null;
-    return { c: Math.max(0, v.c | 0), m: Math.max(0, v.m | 0) };
+    return { c: Math.max(0, v.c | 0), m: Math.max(0, v.m | 0), s: typeof v.s === 'number' ? Math.max(0, v.s | 0) : Math.max(0, v.c | 0) };
   } catch { return null; }
 }
 const saved = readCoin();
 let coin = saved ? saved.c : 0;
+// 서버가 마지막으로 알려 준 값. 보이는 값(`coin`)은 여기에 **아직 서버에 못 보낸 출석 보상**을 얹은 것 (`attPendCoin`)
+let srvCoin = saved ? saved.s : 0;
 let mailN = saved ? saved.m : 0;
 /** 서버에게 한 번이라도 받았는가 (기기에 적힌 것 포함). 안 받았으면 화면이 '—' 를 그린다 */
 let known = !!saved;
@@ -224,13 +227,23 @@ export const mailCount = () => mailN;
 export function onCoin(fn){ watchers.add(fn); return () => watchers.delete(fn); }
 function tell(){ for (const f of watchers) { try { f(coin, mailN); } catch { /* 무시 */ } } }
 export function setCoin(v, mail){
-  const c = Math.max(0, v | 0);
+  srvCoin = Math.max(0, v | 0);
+  const c = srvCoin + attPendCoin();
   const m = mail == null ? mailN : (mail | 0);
   const first = !known;
   known = true;
-  try { localStorage.setItem(CKEY, JSON.stringify({ c, m })); } catch { /* 무시 */ }
+  try { localStorage.setItem(CKEY, JSON.stringify({ c, m, s: srvCoin })); } catch { /* 무시 */ }
   if (c === coin && m === mailN && !first) return;
   coin = c; mailN = m; tell();
+}
+/** [stated] 출석 보상은 서버를 안 기다리고 바로 보인다 — 못 보낸 출석이 늘거나 줄면 보이는 코인을 다시 맞춘다 */
+export function reshowCoin(){
+  if (!known) return;
+  const c = srvCoin + attPendCoin();
+  if (c === coin) return;
+  coin = c;
+  try { localStorage.setItem(CKEY, JSON.stringify({ c, m: mailN, s: srvCoin })); } catch { /* 무시 */ }
+  tell();
 }
 
 // ── [stated] 받을 퀘스트 보상이 있으면 홈 [퀘스트] 에 빨간 점 ─────────────

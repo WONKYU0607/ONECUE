@@ -1562,23 +1562,35 @@ function attOf(v){
   const last = ok ? String(a.last || '') : '';
   return { m, n, last, done: last === today, ad: ok && last === today && !!a.ad, day: today };
 }
-export async function claimAttend(uid){
+/** [stated] **출석은 서버가 되든 안 되든 바로 된다** (2026-12-06) — 앱이 창을 띄우는 순간 폰에서 도장·코인을 올리고
+ *  **그 날짜(`day`)** 를 들고 와 받는다. 서버가 자고 있어 한국 아침 9시가 지난 뒤에 닿아도 그 날 몫으로 적는다.
+ *  받는 날은 **오늘이나 어제만** — 그보다 오래된 날·앞날은 `stale`. 날을 안 보내면(옛 앱) 오늘 */
+export async function claimAttend(uid, day = ''){
   if (!isOn() || !uid) return { ok: false, why: 'bad' };
+  const today = dayKey(), yday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const d = !day ? today : String(day);
   try {
     return await withDoc(uid, async (tx, dbx) => {
       const ref = dbx && dbx.doc('players/' + uid);
-      const d = await tx.get(ref);
-      const v = d.exists ? d.data() : {};
-      const a = attOf(v);
-      if (a.done) return { ok: false, why: 'done', att: a, total: v.coin | 0 };
+      const doc = await tx.get(ref);
+      const v = doc.exists ? doc.data() : {};
+      const view = attOf(v), total = v.coin | 0;
+      if (d !== today && d !== yday) return { ok: false, why: 'stale', att: view, total };
+      const m = d.slice(0, 7), raw = v.att && typeof v.att === 'object' ? v.att : null;
+      // 이미 다음 달로 넘어간 문서에 지난달 몫을 적으면 이번 달 칸이 지워진다
+      if (raw && String(raw.m || '') > m) return { ok: false, why: 'stale', att: view, total };
+      const same = !!raw && raw.m === m;
+      const n0 = same ? Math.max(0, Math.min(attDays(m), raw.n | 0)) : 0;
+      const last = same ? String(raw.last || '') : '';
+      if (last >= d) return { ok: false, why: 'done', att: view, total };
       // [stated] 칸 수는 그 달 날짜 수 — 하루 한 칸이라 정상이면 안 걸린다(고친 값 대비)
-      if (a.n >= attDays(a.m)) return { ok: false, why: 'full', att: a, total: v.coin | 0 };
-      const n = a.n + 1, coin = attReward(n);
-      const coinNow = (v.coin | 0) + coin;
-      const att = { m: a.m, n, last: a.day, ad: false };
+      if (n0 >= attDays(m)) return { ok: false, why: 'full', att: view, total };
+      const n = n0 + 1, coin = attReward(n);
+      const coinNow = total + coin;
+      const att = { m, n, last: d, ad: false };
       const patch = { coin: coinNow, att };
       tx.set(ref, patch, whole(patch));
-      return { ok: true, coin, total: coinNow, att: { ...att, done: true, day: a.day } };
+      return { ok: true, coin, total: coinNow, att: { ...attOf({ att }), day: today } };
     });
   } catch (e){
     fail('warn', 'att', '출석 보상 받기 실패', e, `계정 ${uid}`);

@@ -7,8 +7,8 @@
 //   - 퀘스트 읽기(`readQuestNow`) · 퀘스트 보상 받기(+20) — 서버의 지금 값
 //   - 판이 끝난 뒤 서버가 보내는 코인 알림 `{ xp, xpNow, lvGot }` — 판 전 값 + 이번 판
 // 레벨이 받은 레벨(`lvGot`)보다 높으면 **서버에 보상을 받으러 간다**(`lvl`). 받으면 레벨업 창을 띄운다.
-import { levelOf } from './level.js';
-import { claimLevelNow, claimAttendNow, setCoin } from './questclient.js';
+import { levelOf, attDays, attReward } from './level.js';
+import { claimLevelNow, claimAttendNow, setCoin, reshowCoin } from './questclient.js';
 import { syncTickets } from './tickets.js';
 
 // 켜자마자 위쪽 바에 레벨이 보이게 **마지막으로 받은 값을 폰에 적어 둔다** (코인과 같은 방식).
@@ -26,9 +26,42 @@ const saved = readSaved();
 let xp = saved ? saved.xp : 0;
 let lvGot = saved ? saved.lvGot : 1;
 let known = !!(saved && saved.known);      // 경험치를 서버에게 받은 적이 있다 (출석 값만 받았으면 아니다)
-let att = saved ? saved.att : null;          // { m, n, last, ad } — 서버가 준 그대로
+let srvAtt = saved ? saved.att : null;       // { m, n, last, ad } — 서버가 준 그대로
+
+// ── [stated] **출석은 서버가 되든 안 되든 바로 된다** (2026-12-06) ─────────────
+// 출석 창이 뜨면 **폰에서 바로** 도장을 찍고 코인을 올린다. 그 날짜를 폰에 적어 두고(`AKEY`) 서버에는 뒤에서 보낸다.
+// 서버가 자고 있거나 망이 끊겼으면 다시 보낸다(앱을 껐다 켜도 남는다). 서버는 **그 날짜**로 받는다 —
+// 오늘이나 어제까지(아침 9시 직전에 받았는데 서버가 그 뒤에 깬 경우). 그보다 오래 못 보내면 서버가 안 받고 서버 값으로 돌아간다.
+// 보이는 출석·코인은 **서버 값 + 아직 못 보낸 날** (`withPend` · `attPendCoin`)
+const AKEY = 'duel.attpend.v1';
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+let pend = (() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(AKEY) || '[]');
+    return Array.isArray(v) ? [...new Set(v.filter(d => DAY_RE.test(d)))].sort().slice(-5) : [];
+  } catch { return []; }
+})();
+function savePend(){
+  try { if (pend.length) localStorage.setItem(AKEY, JSON.stringify(pend)); else localStorage.removeItem(AKEY); } catch { /* 무시 */ }
+}
+/** 서버 값 `s` 에 아직 못 보낸 날을 얹은 출석과, 얹은 보상 합 */
+function overlay(s){
+  let a = s ? { ...s } : null, coin = 0;
+  for (const d of pend){
+    const m = d.slice(0, 7);
+    if (!a || a.m < m) a = { m, n: 0, last: '', ad: false };
+    if (a.m !== m || a.last >= d || a.n >= attDays(m)) continue;     // 서버가 이미 받았다 · 지난달 몫 · 꽉 참
+    a = { m, n: a.n + 1, last: d, ad: false };
+    coin += attReward(a.n);
+  }
+  return { a, coin };
+}
+let att = overlay(srvAtt).a;                  // 화면에 보이는 출석 (서버 값 + 못 보낸 날)
+/** 아직 서버에 못 보낸 출석 보상 합 — 보이는 코인에 얹는다 (`questclient` `setCoin`) */
+export const attPendCoin = () => overlay(srvAtt).coin;
+
 function save(){
-  try { localStorage.setItem(LKEY, JSON.stringify({ xp, lvGot, att, k: known })); } catch { /* 무시 */ }
+  try { localStorage.setItem(LKEY, JSON.stringify({ xp, lvGot, att: srvAtt, k: known })); } catch { /* 무시 */ }
 }
 
 const watchers = new Set();
@@ -48,7 +81,15 @@ export function setLevelData(v){
   if (hasXp && v.xp > xp){ xp = Math.max(0, v.xp | 0); changed = true; }
   if (typeof v.lvGot === 'number' && v.lvGot > lvGot){ lvGot = Math.max(1, v.lvGot | 0); changed = true; }
   if (v.att && typeof v.att === 'object'){
-    const a = { m: String(v.att.m || ''), n: v.att.n | 0, last: String(v.att.last || ''), ad: !!v.att.ad };
+    const s0 = srvAtt;
+    srvAtt = { m: String(v.att.m || ''), n: v.att.n | 0, last: String(v.att.last || ''), ad: !!v.att.ad };
+    // 보이는 값(`att`)이 그대로여도 **서버 값이 바뀌었으면 폰에 적는다** — 못 보낸 날이 서버에 들어가 목록에서 빠지면
+    // 보이는 값은 같다. 안 적으면 다시 켤 때 옛 서버 값 + 빈 목록으로 '출석 전' 이 된다
+    if (!s0 || s0.m !== srvAtt.m || s0.n !== srvAtt.n || s0.last !== srvAtt.last || s0.ad !== srvAtt.ad) changed = true;
+    // 서버가 이미 받은 날(답만 끊겼던 것)은 못 보낸 목록에서 뺀다
+    const left = pend.filter(d => !(srvAtt.m === d.slice(0, 7) && srvAtt.last >= d) && !(srvAtt.m > d.slice(0, 7)));
+    if (left.length !== pend.length){ pend = left; savePend(); reshowCoin(); }
+    const a = overlay(srvAtt).a;
     if (!att || a.m !== att.m || a.n !== att.n || a.last !== att.last || a.ad !== att.ad){ att = a; changed = true; }
   }
   if (hasXp) known = true;
@@ -56,7 +97,7 @@ export function setLevelData(v){
   if (known) checkLevelUp();
 }
 /** **로그아웃 등 — 사본을 비운다** (검사에서도 쓴다) */
-export function __resetLevel(){ xp = 0; lvGot = 1; known = false; att = null; queue.length = 0; save(); tell(); }
+export function __resetLevel(){ xp = 0; lvGot = 1; known = false; att = null; srvAtt = null; pend = []; savePend(); queue.length = 0; save(); tell(); }
 
 /** 판이 끝나고 서버가 보낸 코인 알림 `{ xp, xpNow, lvGot }` */
 export function matchXpIn(m){
@@ -113,12 +154,53 @@ export function attNow(now = Date.now()){
 /** 오늘 출석을 안 했다 — 홈 [출석] 의 빨간 점. 모르면(서버를 못 봤으면) 안 켠다 */
 export const attDot = () => { const a = attNow(); return !!a && !a.done; };
 
-/** 오늘 출석 받기 (출석 창이 뜨면 알아서 부른다) — 돌려받은 값으로 사본·코인을 맞춘다 */
-export async function claimAttend(){
-  const r = await claimAttendNow();
-  // 옛 서버는 `att` 를 몰라 그냥 읽기로 답한다 — 출석 값이 없으면 받은 것이 아니다
-  if (r && r.ok && !r.att) return { ok: false, why: 'old' };
-  if (r && r.att) setLevelData({ att: r.att });
-  if (r && typeof r.total === 'number') setCoin(r.total);
-  return r;
+/** 오늘 출석 받기 (출석 창이 뜨면 알아서 부른다) — **서버를 안 기다린다.** 폰에서 바로 칸·코인을 올리고
+ *  서버에는 뒤에서 보낸다. 받은 칸 `{ n, coin }`, 받을 게 없으면(이미 함·서버 값을 한 번도 못 봄) null */
+export function claimAttendLocal(now = Date.now()){
+  const a = attNow(now);
+  if (!a || a.done || a.n >= attDays(a.m)) return null;
+  const day = new Date(now).toISOString().slice(0, 10);
+  pend = [...new Set([...pend, day])].sort().slice(-5); savePend();
+  att = overlay(srvAtt).a; tell();
+  reshowCoin();
+  flushAttend();
+  const b = attNow(now);
+  return { n: b.n, coin: attReward(b.n) };
 }
+
+/** 못 보낸 출석을 서버에 보낸다 (오래된 날부터). 다 보냈으면 true.
+ *  서버가 답하지 않으면(자는 중·망) 15초 → 30초 → 60초마다 다시 — 읽기에 성공해도 바로 다시 보낸다 */
+let flushing = null, retryT = 0, gap = 15000;
+export function flushAttend(){
+  if (flushing) return flushing;
+  if (!pend.length) return Promise.resolve(true);
+  flushing = (async () => {
+    try {
+      // 서버가 안 받는 날(어제보다 전)은 뺀다 — 서버 값으로 돌아간다
+      const yd = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+      if (pend.some(d => d < yd)){ pend = pend.filter(d => d >= yd); savePend(); att = overlay(srvAtt).a; tell(); reshowCoin(); }
+      while (pend.length){
+        const d = pend[0];
+        const r = await claimAttendNow(d);
+        // 서버가 못 받았다(자는 중·망·로그인 전·서버 쪽 오류). 옛 서버는 출석을 몰라 읽기로 답한다(`att` 없음)
+        if (!r || r.net || r.auth || r.halted || (r.ok && !r.att) || r.why === 'err' || r.why === 'bad'){
+          clearTimeout(retryT);
+          retryT = setTimeout(() => { flushAttend(); }, gap);
+          gap = Math.min(60000, gap * 2);
+          return false;
+        }
+        // 서버가 답했다 — 받았든(ok) 이미 있든(done)·꽉 찼든(full)·지난 날이든(stale) 이 날은 끝. 서버 값으로 맞춘다
+        pend = pend.filter(x => x !== d); savePend();
+        if (r.att) setLevelData({ att: r.att });
+        else { att = overlay(srvAtt).a; tell(); }
+        if (typeof r.total === 'number') setCoin(r.total);
+        else reshowCoin();
+      }
+      gap = 15000;
+      return true;
+    } finally { flushing = null; }
+  })();
+  return flushing;
+}
+// 켜자마자 — 지난번에 못 보낸 출석이 있으면 보낸다 (로그인이 아직이면 위의 다시 보내기로 이어진다)
+if (pend.length) setTimeout(() => { flushAttend(); }, 1500);

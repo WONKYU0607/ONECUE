@@ -1835,11 +1835,7 @@ border:1px solid #f0c86e;background:#141a28;font-family:var(--gf);color:#e8e8f0;
 .att-adic{position:relative;flex:0 0 auto;width:20px;height:15px;border-radius:4px;background:rgba(255,255,255,.92)}
 .att-adic::after{content:'';position:absolute;left:8px;top:3.5px;border-style:solid;border-width:4px 0 4px 6px;
   border-color:transparent transparent transparent #1b4472}
-.sheet-go.att-ok.pend,.sheet-go.att-ad.pend{color:transparent !important}
-/* 알아서 받는 중 — 흐려지지 않은 금색 단추 위에서 돈다 (꺼진 단추처럼 보이지 않게) */
-.sheet-go.att-ok.pend:disabled{opacity:1}
-.sheet-go.att-ok.pend::after{width:14px;height:14px;margin:-9px 0 0 -9px;border-width:2.5px;
-  border-color:rgba(58,36,4,.85);border-right-color:transparent}
+.sheet-go.att-ad.pend{color:transparent !important}
 .sheet-go.att-ad.pend > *{visibility:hidden}
 @media (prefers-reduced-motion: reduce){
   .lvup-rays,.lvup-glow,.att-cell.next{animation:none}

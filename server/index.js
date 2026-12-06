@@ -1163,7 +1163,7 @@ function onHttp(req, res){
       if (act === 'ad')    return store.adClaim(me, q.get('kind') || '', q.get('n') || '', AD_SSV);
       // [stated] 레벨 보상 받기 · 월 출석 (2026-12-06) — 받을 자격은 서버가 자기 값으로 판정한다
       if (act === 'lvl')   return store.claimLevel(me);
-      if (act === 'att')   return store.claimAttend(me);
+      if (act === 'att')   return store.claimAttend(me, q.get('day') || '');
       // **검사 전용** — 가짜 저장소에 값을 얹는다. `E2E_DEBUG=1` 이고 가짜 저장소일 때만 (Render 에는 둘 다 없다)
       if (act === '__put' && process.env.E2E_DEBUG === '1'){
         try { return store.fakePut(me, JSON.parse(q.get('v') || '{}')); } catch { return { ok: false }; }

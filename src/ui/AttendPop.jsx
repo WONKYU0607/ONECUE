@@ -2,20 +2,18 @@
 //
 // [stated] **앱을 켜고 홈에 오면 오늘 출석을 안 했을 때 자동으로 맨 먼저 뜬다** (App 이 연다). 홈 달력 칸으로도 연다.
 // [stated] **누를 것 없이 창이 뜨면 알아서 오늘 칸에 도장이 찍히고 보상이 들어간다** (2026-12-06).
-// [stated] **받기 버튼은 없다** — 아래 금색 버튼은 받는 동안 도는 표시, 그 밖에는 창을 닫는 [확인] 뿐.
-// 창이 다 펼쳐진 뒤(`AUTO_MS`) 받으러 가고, 서버가 받았다고 하면 도장이 내려온다.
-// 서버가 자는 중이면 깰 때까지 기다렸다가 찍는다. 끝내 못 받았으면 알리고, 창을 다시 열면 또 알아서 받는다
+// [stated] **받기 버튼은 없다** — 아래 금색 버튼은 창을 닫는 [확인] 뿐.
+// [stated] **서버가 되든 안 되든 바로 된다** — 폰에서 칸·코인을 먼저 올리고 서버에는 뒤에서 보낸다(`claimAttendLocal`).
+// 서버 상태·실패 같은 안내 문구는 띄우지 않는다. 창이 다 펼쳐진 뒤(`AUTO_MS`) 도장이 내려온다
 //
 // 이번 달 **n번째 출석이 n번째 칸** (빠진 날이 있어도 다음 칸부터). 칸 수는 그 달 날짜 수. 1일(한국 아침 9시)에 처음부터.
 // 코인만 준다 — 보통 200 · 7번째 1,000 · 14번째 1,500 · 21번째 2,000 · 28번째 3,000 · 29~31번째 300.
 // 광고를 보면 그날 보상을 한 번 더 (하루 한 번).
-// 받기는 서버가 판정한다. 서버가 자는 중이면 우편함처럼 기다렸다가 깨면 알아서 보낸다.
 // [stated] "N 코인을 받았습니다" 알림은 안 띄운다 — 칸에 도장이 찍히고 창 위쪽 코인이 오른다
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchQuest, setCoin, coinNow, coinKnown, onCoin, whoAmI, adTicket, noadsNow, onNoads } from '../state/questclient.js';
-import { attNow, onLevel, claimAttend, setLevelData } from '../state/levelclient.js';
+import { attNow, onLevel, claimAttendLocal, flushAttend, setLevelData } from '../state/levelclient.js';
 import { attReward, attBig, attDays } from '../state/level.js';
-import useServerRetry, { sendWhenUp, isOffline } from './useServerRetry.js';
 import useOverlayBack from './useOverlayBack.js';
 import { showRewardedFor, preloadRewarded } from '../state/ads.js';
 import { sfx } from '../game/audio.js';
@@ -24,7 +22,7 @@ import { t, getLang } from '../i18n/index.js';
 const AD_TXT = { on: 'att.ad', free: 'att.adFree' };
 // 도장이 내려와 칸에 닿는 순간 (CSS `attStampIn` 의 55%) — 그때 소리를 낸다
 const STAMP_HIT_MS = 260;
-// 창이 튀어나오는 움직임(.34초)이 끝난 뒤 받으러 간다 — 도장이 창과 같이 흔들리지 않게
+// 창이 튀어나오는 움직임(.34초)이 끝난 뒤 도장을 내린다 — 도장이 창과 같이 흔들리지 않게
 const AUTO_MS = 380;
 
 /** 그 달 이름 — 한국어 "12월", 영어 "December" */
@@ -40,13 +38,11 @@ export default function AttendPop({ onClose }){
   const [coin, setC] = useState(coinNow());
   const [cKnown, setCKnown] = useState(coinKnown());
   const [busy, setBusy] = useState(false);
-  const [pend, setPend] = useState('');          // 'att' | 'ad' — 그 버튼에 도는 표시
-  const [msg, setMsg] = useState('');
-  const [net, setNet] = useState(false);
-  const [off, setOff] = useState(false);
+  const [pend, setPend] = useState('');          // 'ad' — 광고 버튼에 도는 표시
+  const [msg, setMsg] = useState('');             // 광고 쪽 안내만
   const [noads, setNoads] = useState(noadsNow());
   const [stamp, setStamp] = useState(0);         // 방금 도장을 찍는 칸 번호 (연출 중)
-  const [failed, setFailed] = useState(false);   // 알아서 받기가 끝내 안 됐다 → 알리고 [확인] (다시 열면 또 받는다)
+  const [pre, setPre] = useState(null);          // 도장이 내려오기 전 모습 `{ att, coin, known }` (받기는 이미 끝났다)
 
   useOverlayBack(true, () => { onClose(); return true; });
   useEffect(() => onNoads(v => setNoads(v)), []);
@@ -56,19 +52,13 @@ export default function AttendPop({ onClose }){
   const mounted = useRef(true);
   // 개발 화면의 StrictMode 는 붙였다 뗐다 다시 붙인다 — 다시 붙을 때 살아 있다고 되돌린다
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  // 서버 값으로 맞춘다 (안 닿아도 창은 그대로 — 출석은 서버를 안 기다린다)
   const load = useCallback(async () => {
     const r = await fetchQuest();
-    if (r && r.ok){
-      setCoin(r.coin, (r.mail || []).length);
-      setAtt(attNow()); setNet(false); setOff(false);
-    } else {
-      const n = !!(r && r.net);
-      setNet(n); setOff(!n);
-    }
+    if (r && r.ok){ setCoin(r.coin, (r.mail || []).length); setAtt(attNow()); }
     return r;
   }, []);
   useEffect(() => { load(); }, [load]);
-  const gaveUp = useServerRetry(net, load);
 
   // 날이 바뀌면(한국 아침 9시) 칸·버튼을 다시 본다 — 창을 켜 둔 채 넘어가도
   useEffect(() => {
@@ -76,55 +66,31 @@ export default function AttendPop({ onClose }){
     return () => clearInterval(id);
   }, []);
 
-  const a = att;                                  // null = 서버에게 한 번도 못 받았다
+  // [stated] **창이 뜨면 알아서 받는다** — 그날 칸(달·몇 번째) 하나에 한 번.
+  // 창을 켜 둔 채 날이 바뀌면(한국 아침 9시) 다음 칸도 알아서 받는다
+  const real = att;                               // null = 서버 값을 한 번도 못 봤다(이 폰에서 처음)
+  const autoTried = useRef('');
+  const cellKey = real ? real.m + ':' + (real.n | 0) : '';
+  const realDone = !!(real && real.done);
+  useEffect(() => {
+    if (!cellKey || realDone || autoTried.current === cellKey) return;
+    autoTried.current = cellKey;
+    const before = { att: real, coin: coinNow(), known: coinKnown() };
+    const r = claimAttendLocal();               // 폰에서 바로 — 창을 금방 닫아도 받은 것은 남는다
+    if (!r) return;
+    setPre(before);
+    // 창이 다 펼쳐진 뒤 도장이 내려온다. 닿는 순간 소리. 창 위쪽 코인도 그때 오른다
+    setTimeout(() => {
+      if (!mounted.current) return;
+      setPre(null); setAtt(attNow()); setStamp(r.n);
+      setTimeout(() => { try { sfx.stamp(); } catch { /* 소리가 안 나도 도장은 찍힌다 */ } }, STAMP_HIT_MS);
+      setTimeout(() => { if (mounted.current) setStamp(0); }, 1200);
+    }, AUTO_MS);
+  }, [cellKey, realDone]);
+
+  const a = pre ? pre.att : real;                 // 보이는 출석 (도장이 내려오기 전에는 받기 전 모습)
   const done = !!(a && a.done);
   const n = a ? a.n | 0 : 0;
-
-  /** 오늘 출석 받기 — 창이 뜨면 한 번 알아서 부른다 (누르는 버튼은 없다) */
-  const claimToday = async () => {
-    if (busy || !a || done) return;
-    setBusy(true); setPend('att'); setMsg(''); setFailed(false);
-    const r = await sendWhenUp(() => claimAttend(), {
-      waitFirst: net, alive: () => mounted.current, onWait: () => setMsg(t(isOffline() ? 'err.waitNet' : 'err.waitAuto')) });
-    if (r.cancelled) return;
-    setPend(''); setBusy(false);
-    if (r.ok){
-      // [stated] **도장 찍히는 연출** — 새 칸에 도장이 위에서 내려와 쾅. 닿는 순간 소리
-      const now = attNow();
-      setAtt(now); setMsg('');
-      if (now && now.n > 0){
-        setStamp(now.n);
-        setTimeout(() => { try { sfx.stamp(); } catch { /* 소리가 안 나도 도장은 찍힌다 */ } }, STAMP_HIT_MS);
-        setTimeout(() => { if (mounted.current) setStamp(0); }, 1200);
-      }
-      return;
-    }
-    if (r.gaveUp){ setMsg(t('att.fail')); setFailed(true); return; }
-    // 서버가 "이미 했다" 고 하면(다른 기기·답만 끊김) 실패가 아니다 — 받아 온 값이 칸을 채운다
-    await load();
-    const now = attNow();
-    const ok = !!(now && now.done);
-    if (!mounted.current) return;
-    setMsg(ok ? '' : t('att.fail'));
-    if (!ok) setFailed(true);
-  };
-
-  // [stated] **창이 뜨면 알아서 받는다** — 그날 칸(달·몇 번째) 하나에 한 번. 실패하면 창을 다시 열 때 또.
-  // 창을 켜 둔 채 날이 바뀌면(한국 아침 9시) 다음 칸을 또 알아서 받는다 (안 그러면 도는 표시에 굳는다)
-  const autoTried = useRef('');
-  const claimRef = useRef(claimToday);
-  claimRef.current = claimToday;
-  // 기다리는 동안 `a` 가 새 값으로 바뀌어도(서버 답·30초 확인) 걸어 둔 시계를 지우지 않는다 — 지우면 다시 안 건다.
-  // 창이 닫혔으면 시계가 울려도 아무것도 안 한다
-  const cellKey = a ? a.m + ':' + (a.n | 0) : '';
-  useEffect(() => {
-    if (!cellKey || done || autoTried.current === cellKey) return;
-    autoTried.current = cellKey;
-    setTimeout(() => { if (mounted.current) claimRef.current(); }, AUTO_MS);
-  }, [cellKey, done]);
-
-  // 받으러 가기 전·받는 중 — 금색 버튼에 도는 표시. 받았거나 끝내 못 받았으면(`failed`·`off`·포기) [확인]
-  const claiming = !done && !failed && !off && !(net && gaveUp);
 
   // ── 광고 보고 한 번 더 ──
   const canAd = !!a && done && !a.ad;
@@ -137,6 +103,8 @@ export default function AttendPop({ onClose }){
   const watchAd = async () => {
     if (busy || !canAd) return;
     setBusy(true); setPend('ad'); setMsg('');
+    // 광고 보상은 서버가 '오늘 출석했다' 를 알아야 준다 — 못 보낸 출석이 있으면 먼저 보낸다
+    await flushAttend();
     const finish = note => { if (!mounted.current) return; setMsg(note); setPend(''); setBusy(false); };
     // [stated] **AdMob 이 서버로 직접 알려 준 것만 보상이 된다** — 티켓 광고와 같은 길 (`PvpBox` `watchAd`).
     // 광고 제거를 샀으면 광고 없이 바로 받는다
@@ -191,15 +159,14 @@ export default function AttendPop({ onClose }){
             <h2>{t('att.title')}</h2>
             <span className="att-sub">{monthName(month)}</span>
           </div>
-          <span className="att-coins"><i className="coin-ico" />{cKnown ? coin.toLocaleString() : '-'}</span>
+          <span className="att-coins"><i className="coin-ico" />
+            {(pre ? pre.known : cKnown) ? (pre ? pre.coin : coin).toLocaleString() : '-'}</span>
           <button className="sheet-x att-x" aria-label={t('common.close')} onClick={onClose}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8"
                  strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
         </div>
 
-        {(off || (net && gaveUp)) && <p className="att-note">{t('err.offline')}</p>}
-        {net && !gaveUp && <p className="att-note">{t('err.waking')}</p>}
 
         {/* 이번 달 몇 번 — 글 · 막대 · n/날짜 수 */}
         {a && (
@@ -213,11 +180,8 @@ export default function AttendPop({ onClose }){
         <p className="att-rule">{t('att.rule')}</p>
 
         <div className="att-acts">
-          {/* 받는 동안은 도는 표시(누를 수 없다), 그 밖에는 창을 닫는 [확인] */}
-          <button className={'sheet-go att-ok' + (claiming ? ' pend' : '')} disabled={claiming} onClick={onClose}
-                  aria-busy={claiming} aria-label={claiming ? t('q.taking') : undefined}>
-            {t('common.ok')}
-          </button>
+          {/* 창을 닫는 [확인] 뿐 — 받기는 창이 뜨면 알아서 된다 */}
+          <button className="sheet-go att-ok" onClick={onClose}>{t('common.ok')}</button>
           {/* 오늘 출석한 뒤에만 켜진다. 받았으면 꺼지고 글이 바뀐다 */}
           <button className={'sheet-go att-ad' + (pend === 'ad' ? ' pend' : '')} disabled={busy || !canAd} onClick={watchAd}
                   aria-busy={pend === 'ad'}>
@@ -225,7 +189,7 @@ export default function AttendPop({ onClose }){
             <span>{adLabel}</span>
           </button>
         </div>
-        {msg && <p className="att-note">{net && !gaveUp && msg === t('err.waitAuto') ? t('err.waitAutoShort') : msg}</p>}
+        {msg && <p className="att-note">{msg}</p>}
       </div>
     </div>
   );

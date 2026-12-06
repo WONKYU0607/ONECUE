@@ -201,7 +201,8 @@ try {
         const tk = pop.querySelector('.att-ok');
         window.__att0 = { count: pop.querySelector('.att-prog-t')?.textContent || '', cells: pop.querySelectorAll('.att-cell').length,
           next: pop.querySelector('.att-cell.next')?.dataset.n, stamps: pop.querySelectorAll('.att-stamp').length,
-          take: tk.disabled, pend: tk.classList.contains('pend'), label: tk.getAttribute('aria-label') || '',
+          okTxt: tk.textContent, okOff: tk.disabled || tk.classList.contains('pend'),
+          coin: pop.querySelector('.att-coins').textContent,
           ad: pop.querySelector('.att-ad').disabled,
           big: [...pop.querySelectorAll('.att-cell.hi')].map(x => x.dataset.n).join(','),
           pay7: pop.querySelector('.att-cell[data-n="7"] .att-pay').textContent };
@@ -219,7 +220,8 @@ try {
     const now = new Date(), days = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
     assert(s0 && s0.count === '이번 달 0번 출석' && s0.cells === days && s0.next === '1' && s0.stamps === 0,
       `  처음 (${s0 && s0.count} · ${s0 && s0.cells}칸/${days}일 · 다음 ${s0 && s0.next})`);
-    assert(s0.take && s0.pend && s0.label === '받는 중…' && s0.ad, `  누르는 버튼 없이 도는 표시 · 광고는 출석 뒤에 (${s0.label})`);
+    assert(s0.okTxt === '확인' && !s0.okOff && s0.ad, `  누르는 받기 버튼 없이 [확인] 뿐 · 광고는 출석 뒤에 (${s0.okTxt})`);
+    assert(s0.coin.replace(/[^0-9]/g, '') === String(coin0), `  도장 전에는 코인 그대로 (${s0.coin})`);
     assert(s0.big === '7,14,21,28' && s0.pay7 === '1,000', `  큰 칸 ${s0.big} · 7번째 ${s0.pay7}`);
     // [stated] 도장 찍히는 연출 — 새 도장(.new)이 내려와 칸이 눌린다(.stamping), 잠시 뒤 연출 표시는 빠진다
     await p.waitForSelector('.att-cell[data-n="1"].stamping .att-stamp.new', { timeout: 8000 });
@@ -234,7 +236,9 @@ try {
       adOn: !document.querySelector('.att-ad').disabled, adTxt: document.querySelector('.att-ad').textContent,
       stamp: !!document.querySelector('.att-cell[data-n="1"] .att-stamp'), coin: document.querySelector('.att-coins').textContent,
       msg: document.querySelector('.att-pop .att-note')?.textContent || '' }));
-    const coin1 = (await docNow()).coin | 0;
+    // 서버에는 뒤에서 보낸다 — 곧 들어간다
+    let coin1 = 0;
+    for (let i = 0; i < 20 && (coin1 = (await docNow()).coin | 0) !== coin0 + 200; i++) await wait(250);
     assert(coin1 === coin0 + 200, `  서버 코인 +200 (${coin0} → ${coin1})`);
     assert(s1.count === '이번 달 1번 출석' && s1.stamp, `  1번째 칸에 도장 (${s1.count})`);
     assert(s1.okTxt === '확인', `  받고 나면 창을 닫는 [확인] (${s1.okTxt})`);
@@ -377,11 +381,11 @@ try {
     await c3.close();
   }
 
-  console.log('[stated] [출석하기] 버튼은 없다 — 알아서 받기가 안 되면 알리고 [확인], 창을 다시 열면 또 알아서 받는다');
+  console.log('[stated] 서버가 되든 안 되든 출석은 바로 된다 — 안 닿으면 폰에 적어 두고, 닿으면 보낸다');
   {
-    const UF = U + 'fail';
+    const UF = U + 'off';
     const apiF = q2 => fetch(`http://127.0.0.1:${SP}/quest?` + new URLSearchParams({ token: 'e2e-user' + UF, ...q2 })).then(r => r.json());
-    await apiF({ act: '__put', v: JSON.stringify({ coin: 0 }) });
+    await apiF({ act: '__put', v: JSON.stringify({ coin: 1000 }) });
     const c4 = await b.createBrowserContext(); const f = await c4.newPage();
     await f.setViewport({ width: 393, height: 851, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     f.on('pageerror', e => errs.push(e.message.slice(0, 200)));
@@ -389,35 +393,51 @@ try {
       localStorage.setItem('duel.lang', 'ko'); localStorage.setItem('duel.settings.v1', JSON.stringify({ tutoDone: true }));
       localStorage.setItem('duel.e2e.att', '1');
     } catch { /* 무시 */ } });
-    // 첫 출석 요청만 서버가 거절한 것처럼 답한다
-    let refused = 0;
+    // 출석 요청은 서버에 안 닿는다(망이 끊긴 것처럼). 읽기는 된다
+    let block = true, tried = 0;
     await f.setRequestInterception(true);
     f.on('request', rq => {
-      if (!refused && /[?&]act=att(&|$)/.test(rq.url())){
-        refused++;
-        rq.respond({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
-          body: JSON.stringify({ ok: false, why: 'test' }) });
-      } else rq.continue();
+      if (/[?&]act=att(&|$)/.test(rq.url())){ tried++; if (block){ rq.abort('failed'); return; } }
+      rq.continue();
     });
-    await f.goto(`http://127.0.0.1:${VP}/?e2e=1&u=${UF}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
-    await f.waitForSelector('.screen.splash.ready', { timeout: 30000 }).catch(() => {});
-    await f.click('.screen.splash');
+    const enterF = async () => {
+      await f.goto(`http://127.0.0.1:${VP}/?e2e=1&u=${UF}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await f.waitForSelector('.screen.splash.ready', { timeout: 30000 }).catch(() => {});
+      await f.click('.screen.splash');
+      await f.waitForSelector('.screen.home', { timeout: 20000 });
+    };
+    await enterF();
     await f.waitForSelector('.gpop.att-pop', { timeout: 20000 });
-    await f.waitForFunction(() => { const x = document.querySelector('.att-ok'); return x && !x.disabled; }, { timeout: 10000 });
-    const w0 = await f.evaluate(() => ({ txt: document.querySelector('.att-ok').textContent, pend: document.querySelector('.att-ok').classList.contains('pend'),
-      btns: [...document.querySelectorAll('.att-pop button')].map(x => x.textContent).join('|'),
-      stamps: document.querySelectorAll('.att-stamp').length, msg: document.querySelector('.att-pop .att-note')?.textContent || '' }));
-    assert(refused === 1 && w0.txt === '확인' && !w0.pend && w0.stamps === 0 && w0.msg === '출석을 받지 못했어요. 창을 다시 열면 다시 받아요',
-      `  못 받았으면 알리고 [확인] (${w0.txt} · ${w0.msg})`);
-    assert(!/출석하기/.test(w0.btns + await f.evaluate(() => document.body.innerText)), `  어디에도 [출석하기] 가 없다 (${w0.btns})`);
+    await f.waitForSelector('.att-cell[data-n="1"] .att-stamp', { timeout: 3000 });
+    await wait(1500);
+    const w0 = await f.evaluate(() => ({ ok: document.querySelector('.att-ok')?.textContent, okOff: document.querySelector('.att-ok')?.disabled,
+      count: document.querySelector('.att-prog-t').textContent, coin: document.querySelector('.att-coins').textContent,
+      notes: [...document.querySelectorAll('.att-pop .att-note')].map(x => x.textContent).join('|'),
+      txt: document.body.innerText }));
+    const dF0 = (await apiF({ act: '__get' })).v || {};
+    assert(tried >= 1 && !(dF0.att && dF0.att.n) && (dF0.coin | 0) === 1000, `  서버에는 아직 안 갔다 (시도 ${tried}번 · ${JSON.stringify(dF0.att)})`);
+    assert(w0.count === '이번 달 1번 출석' && w0.coin.replace(/[^0-9]/g, '') === '1200' && w0.ok === '확인' && !w0.okOff,
+      `  그래도 바로 도장 · 코인 +200 · [확인] (${w0.count} · ${w0.coin})`);
+    assert(!w0.notes && !/출석하기|받지 못|연결하지 못|서버/.test(w0.txt), `  안내 문구가 없다 (${w0.notes})`);
     await f.click('.att-ok'); await wait(500);
-    assert(await f.evaluate(() => !document.querySelector('.att-pop')), '  [확인] 은 창을 닫는다');
-    // 다시 열면 또 알아서 받는다
+    // 앱을 다시 켜도(서버는 여전히 안 닿음) 받은 출석이 남는다 — 창이 다시 안 뜨고 코인도 그대로
+    await enterF(); await wait(3500);
+    const w1 = await f.evaluate(() => ({ pop: !!document.querySelector('.att-pop'),
+      pend: localStorage.getItem('duel.attpend.v1') || '', c: JSON.parse(localStorage.getItem('duel.coin.v1') || '{}').c }));
+    assert(!w1.pop && /\d{4}-\d{2}-\d{2}/.test(w1.pend) && w1.c === 1200, `  다시 켜도 출석한 날 — 창 안 뜸 · 코인 1,200 (${w1.pend} · ${w1.c})`);
     await f.click('.home-row .cost-entry.a');
-    await f.waitForSelector('.att-cell[data-n="1"] .att-stamp', { timeout: 8000 });
-    await f.waitForFunction(() => { const x = document.querySelector('.att-ok'); return x && !x.disabled && !x.classList.contains('pend'); }, { timeout: 4000 });
-    const dF = (await apiF({ act: '__get' })).v || {};
-    assert((dF.att && dF.att.n) === 1 && (dF.coin | 0) === 200, `  다시 열자 누르지 않아도 도장 · +200 (${JSON.stringify(dF.att)} · ${dF.coin})`);
+    await f.waitForSelector('.gpop.att-pop', { timeout: 5000 }); await wait(1000);
+    assert(await f.evaluate(() => document.querySelectorAll('.att-stamp').length === 1 && !document.querySelector('.att-stamp.new')),
+      '  달력에 도장이 그대로 (다시 찍지 않는다)');
+    // 서버에 닿게 되면 알아서 보낸다 (다시 켜지 않아도 — 잠시 뒤 다시 보내기)
+    block = false;
+    let dF = {};
+    for (let i = 0; i < 80; i++){ dF = (await apiF({ act: '__get' })).v || {}; if (dF.att && dF.att.n) break; await wait(1000); }
+    await wait(800);
+    const w2 = await f.evaluate(() => ({ pend: localStorage.getItem('duel.attpend.v1'), coin: document.querySelector('.att-coins').textContent,
+      stamps: document.querySelectorAll('.att-stamp').length }));
+    assert((dF.att && dF.att.n) === 1 && (dF.coin | 0) === 1200, `  서버가 받았다 — 한 번만 (${JSON.stringify(dF.att)} · ${dF.coin})`);
+    assert(!w2.pend && w2.coin.replace(/[^0-9]/g, '') === '1200' && w2.stamps === 1, `  화면 코인 1,200 그대로(두 번 안 얹힘) (${w2.coin})`);
     await c4.close();
   }
 
@@ -427,7 +447,7 @@ try {
   } else {
     const UD = U + 'day';
     const apiD = q2 => fetch(`http://127.0.0.1:${SP}/quest?` + new URLSearchParams({ token: 'e2e-user' + UD, ...q2 })).then(r => r.json());
-    const yd = new Date(Date.now() - 86400000).toISOString(), ym = yd.slice(0, 7), yday = yd.slice(0, 10);
+    const yday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
     await apiD({ act: '__put', v: JSON.stringify({ coin: 0 }) });
     const c5 = await b.createBrowserContext(); const g = await c5.newPage();
     await g.setViewport({ width: 393, height: 851, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
@@ -440,32 +460,23 @@ try {
       class D extends R { constructor(...a){ if (a.length) super(...a); else super(R.now() + window.__shift); } static now(){ return R.now() + window.__shift; } }
       window.Date = D;
     } catch { /* 무시 */ } });
-    // 서버 시계는 못 옮긴다 — '어제' 받는 첫 출석은 서버에 어제 받은 것으로 적어 두고 그대로 답한다
-    let first = 0;
-    await g.setRequestInterception(true);
-    g.on('request', async rq => {
-      if (!first && /[?&]act=att(&|$)/.test(rq.url())){
-        first++;
-        const att = { m: ym, n: 1, last: yday, ad: false };
-        await apiD({ act: '__put', v: JSON.stringify({ coin: 200, att }) });
-        rq.respond({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
-          body: JSON.stringify({ ok: true, coin: 200, total: 200, att: { ...att, done: true, day: yday } }) });
-      } else rq.continue();
-    });
     await g.goto(`http://127.0.0.1:${VP}/?e2e=1&u=${UD}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await g.waitForSelector('.screen.splash.ready', { timeout: 30000 }).catch(() => {});
     await g.click('.screen.splash');
     await g.waitForSelector('.home-row .cost-entry.a', { timeout: 20000 }); await wait(1500);
     await g.click('.home-row .cost-entry.a');
-    // 어제(앱 시계) — 창이 뜨자 알아서 첫 칸
+    // 어제(앱 시계) — 창이 뜨자 알아서 첫 칸. 서버에는 **앱이 받은 날짜(어제)** 로 들어간다
     await g.waitForSelector('.att-cell[data-n="1"] .att-stamp', { timeout: 8000 });
-    await g.waitForFunction(() => { const x = document.querySelector('.att-ok'); return x && !x.disabled && !x.classList.contains('pend'); }, { timeout: 5000 });
-    assert(first === 1 && await g.evaluate(() => document.querySelectorAll('.att-stamp').length) === 1, '  어제 — 창이 뜨자 첫 칸에 도장');
+    let dY = {};
+    for (let i = 0; i < 20; i++){ dY = (await apiD({ act: '__get' })).v || {}; if (dY.att && dY.att.n) break; await wait(250); }
+    assert(await g.evaluate(() => document.querySelectorAll('.att-stamp').length) === 1 && dY.att && dY.att.n === 1 && dY.att.last === yday,
+      `  어제 — 창이 뜨자 첫 칸, 서버에 어제 몫으로 (${JSON.stringify(dY.att)})`);
     // 창을 켜 둔 채 날이 바뀐다 — 창은 30초마다 다시 본다
     await g.evaluate(() => { window.__shift = 0; });
     await g.waitForSelector('.att-cell[data-n="2"] .att-stamp', { timeout: 40000 });
     await g.waitForFunction(() => { const x = document.querySelector('.att-ok'); return x && !x.disabled && !x.classList.contains('pend'); }, { timeout: 5000 });
-    const dD = (await apiD({ act: '__get' })).v || {};
+    let dD = {};
+    for (let i = 0; i < 20; i++){ dD = (await apiD({ act: '__get' })).v || {}; if (dD.att && dD.att.n === 2) break; await wait(250); }
     assert((dD.att && dD.att.n) === 2 && (dD.coin | 0) === 400, `  같은 창에서 다음 칸도 알아서 · +200 (${JSON.stringify(dD.att)} · ${dD.coin})`);
     await c5.close();
   }

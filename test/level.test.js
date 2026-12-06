@@ -252,6 +252,49 @@ console.log('출석 날짜는 퀘스트와 같은 열쇠(UTC) — 한국 날짜�
   back();
 }
 
+console.log('[stated] 출석은 서버를 안 기다린다 — 앱이 받은 날짜로 적는다 (서버가 늦게 깨도 그 날 몫, 오늘·어제만)');
+{
+  const u = 'att5';
+  S.fakePut(u, { coin: 0 });
+  at('2026-12-10T00:20:00Z');                   // 한국 10일 아침 9시 20분 — 앱은 9일 몫을 받았는데 서버가 이제 닿았다
+  const y = await S.claimAttend(u, '2026-12-09');
+  assert(y.ok && y.att.n === 1 && !y.att.done && doc(u).att.last === '2026-12-09' && doc(u).coin === 200,
+    `  어제 몫으로 적고 오늘은 아직 (${JSON.stringify(doc(u).att)})`);
+  const t1 = await S.claimAttend(u, '2026-12-10');
+  assert(t1.ok && t1.att.n === 2 && t1.att.done && doc(u).coin === 400, '  오늘 몫도 받는다');
+  assert((await S.claimAttend(u, '2026-12-09')).why === 'done' && (await S.claimAttend(u, '2026-12-10')).why === 'done',
+    '  같은 날 두 번은 안 된다');
+  const bad = [];
+  for (const d of ['2026-12-08', '2026-12-11', 'x']){ const r = await S.claimAttend(u, d); bad.push(r.why); }
+  assert(bad.join(',') === 'stale,stale,stale' && doc(u).coin === 400 && doc(u).att.n === 2,
+    `  그저께·앞날·이상한 값은 안 받는다 (${bad})`);
+  at('2026-12-11T05:00:00Z');
+  const o = await S.claimAttend(u);
+  assert(o.ok && o.att.n === 3 && doc(u).att.last === '2026-12-11', '  날을 안 보내면(옛 앱) 오늘');
+  // 오늘 몫이 먼저 들어간 뒤 어제 몫이 늦게 오면 — 지난 날이라 안 받는다
+  at('2026-12-13T05:00:00Z');
+  await S.claimAttend(u, '2026-12-13');
+  const late = await S.claimAttend(u, '2026-12-12');
+  assert(!late.ok && late.why === 'done' && doc(u).att.n === 4, `  늦게 온 어제 몫 (${late.why})`);
+  back();
+}
+
+console.log('달이 바뀐 아침 — 지난달 마지막 날 몫이 늦게 와도 이번 달 칸을 안 지운다');
+{
+  const u = 'att6';
+  at('2027-01-01T00:20:00Z');
+  S.fakePut(u, { coin: 0, att: { m: '2026-12', n: 20, last: '2026-12-30', ad: false } });
+  const y = await S.claimAttend(u, '2026-12-31');
+  assert(y.ok && y.coin === 2000 && doc(u).att.m === '2026-12' && doc(u).att.n === 21 && y.att.m === '2027-01' && y.att.n === 0,
+    `  지난달 21번째(2,000) · 답은 이번 달 0칸 (${JSON.stringify(doc(u).att)})`);
+  const t = await S.claimAttend(u, '2027-01-01');
+  assert(t.ok && t.att.n === 1 && doc(u).att.m === '2027-01', '  이번 달 첫 칸');
+  const late = await S.claimAttend(u, '2026-12-31');
+  assert(!late.ok && late.why === 'stale' && doc(u).att.m === '2027-01' && doc(u).att.n === 1 && doc(u).coin === 2200,
+    `  이번 달 칸이 생긴 뒤 지난달 몫은 안 받는다 (${late.why})`);
+  back();
+}
+
 console.log('출석 광고 — 그날 보상 한 번 더, 하루 한 번, 티켓 광고와 따로');
 {
   const u = 'att2';
