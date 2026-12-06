@@ -1630,13 +1630,17 @@ border:1px solid #f0c86e;background:#141a28;font-family:var(--gf);color:#e8e8f0;
 .cost-entry.att-btn.dot::after{content:'';position:absolute;top:2px;right:2px;width:7px;height:7px;
   border-radius:50%;background:#ff5a4e;box-shadow:0 0 0 1px rgba(0,0,0,.5)}
 
-/* 위쪽 바 프로필 칸 — **칸 폭은 그대로**. 레벨은 그림 왼쪽 아래에 얹고, 경험치 막대는 칸 밑변에 */
-.prof-btn{position:relative}
-.plv{position:absolute;left:1px;bottom:3px;min-width:calc(9 * var(--u));padding:0 2px;box-sizing:border-box;
-  font:900 calc(var(--h-warnSz,8) * var(--u))/1.15 var(--gf);color:#1a1206;text-align:center;
-  background:#ffd34d;border:1px solid #6b4a10;border-radius:2px;pointer-events:none}
-.pxp{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(0,0,0,.55);pointer-events:none}
+/* 위쪽 바 프로필 칸 — [stated] **이름 밑에 레벨 · 경험치 막대 · %** (2026-12-06).
+   글씨·막대 크기는 이름 글씨(`nickSz`)를 따라가 좁은 화면에서 `fitBar` 가 같이 줄인다.
+   줄 폭은 이름 폭에 맞춰 늘고 줄며(막대가 남는 폭을 채움), 이름이 짧으면 이 줄이 칸 폭을 정한다 */
+.prof-txt{display:flex;flex-direction:column;justify-content:center;gap:calc(2 * var(--u));min-width:0}
+.prof-txt .prof-name{line-height:1}
+.plv-row{display:flex;align-items:center;gap:calc(var(--h-nickSz,11) * 0.25 * var(--u))}
+.plv{flex:0 0 auto;font:900 calc(var(--h-nickSz,11) * 0.75 * var(--u))/1 var(--gf);color:#ffd34d;white-space:nowrap}
+.pxp{flex:1 1 auto;min-width:calc(var(--h-nickSz,11) * 1.6 * var(--u));height:calc(var(--h-nickSz,11) * 0.3 * var(--u));
+  border-radius:2px;overflow:hidden;background:rgba(0,0,0,.6);box-shadow:0 0 0 1px rgba(90,150,200,.4)}
 .pxp i{display:block;height:100%;background:linear-gradient(90deg,#5fd0ff,#8fffb0)}
+.ppct{flex:0 0 auto;font:700 calc(var(--h-nickSz,11) * 0.7 * var(--u))/1 var(--gf);color:#9fd4ff;white-space:nowrap}
 
 /* 프로필 창의 레벨 줄 — 누르면 레벨 보상 목록 */
 .prof-lv{display:flex;align-items:center;gap:8px;width:100%;margin:0 0 8px;padding:8px 10px;

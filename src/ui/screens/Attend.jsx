@@ -8,7 +8,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchQuest, setCoin, coinNow, coinKnown, onCoin, whoAmI, adTicket, noadsNow, onNoads } from '../../state/questclient.js';
 import { attNow, onLevel, claimAttend, setLevelData } from '../../state/levelclient.js';
-import { attReward, attBig, ATT_CELLS } from '../../state/level.js';
+import { attReward, attBig, attDays } from '../../state/level.js';
 import useServerRetry, { sendWhenUp, isOffline } from '../useServerRetry.js';
 import { showRewardedFor, preloadRewarded } from '../../state/ads.js';
 import { setInnerBack, releaseInnerBack } from '../../state/back.js';
@@ -114,8 +114,10 @@ export default function Attend({ onBack }){
     finish(g && (g.ok || g.why === 'full') ? '' : t('q.fail'));
   };
 
+  // [stated] 칸 수는 **이번 달 날짜 수** (28·29·30·31) — 달은 퀘스트와 같은 열쇠(UTC = 한국 아침 9시)
+  const days = attDays(a ? a.m : new Date().toISOString().slice(0, 7));
   const cells = [];
-  for (let i = 1; i <= ATT_CELLS; i++){
+  for (let i = 1; i <= days; i++){
     const got = i <= n;
     const next = !done && i === n + 1;           // 오늘 출석하면 채워질 칸
     cells.push(

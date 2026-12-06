@@ -66,24 +66,28 @@ try {
   const back = async () => { await p.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate'))); await wait(400); };
   const body = () => p.evaluate(() => document.body.innerText);
 
-  console.log('위쪽 바 — 레벨과 경험치 막대 (칸 폭은 그대로)');
+  // [stated] **이름 밑에 레벨 · 경험치 막대 · %** (2026-12-06)
+  const barOf = () => p.evaluate(() => {
+    const btn = document.querySelector('.prof-btn'), nm = btn.querySelector('.prof-name'), row = btn.querySelector('.plv-row');
+    if (!row) return null;
+    const lv = row.querySelector('.plv'), bar = row.querySelector('.pxp'), pc = row.querySelector('.ppct');
+    const r = btn.getBoundingClientRect(), nr = nm.getBoundingClientRect(), rr = row.getBoundingClientRect(), br = bar.getBoundingClientRect();
+    const pbar = document.querySelector('.pbar');
+    return { lv: lv.textContent, pct: pc.textContent, fill: bar.querySelector('i').style.width,
+      below: rr.top >= nr.bottom - 0.5, inBtn: rr.left >= r.left - 0.5 && rr.right <= r.right + 0.5 && rr.top >= r.top - 0.5 && rr.bottom <= r.bottom + 0.5,
+      barW: Math.round(br.width), barH: br.height, over: pbar.scrollWidth - pbar.clientWidth, h: Math.round(r.height),
+      h0: Math.round(document.querySelector('.pbar .pscore').getBoundingClientRect().height) };
+  });
+  console.log('위쪽 바 — 이름 밑에 레벨 · 경험치 막대 · %');
   {
-    await p.waitForSelector('.prof-btn .plv', { timeout: 15000 });
+    await p.waitForSelector('.prof-btn .plv-row', { timeout: 15000 });
     await wait(800);
-    const v = await p.evaluate(() => {
-      const btn = document.querySelector('.prof-btn'), lv = btn.querySelector('.plv'), bar = btn.querySelector('.pxp'), fill = bar.querySelector('i');
-      const r = btn.getBoundingClientRect(), lr = lv.getBoundingClientRect(), br = bar.getBoundingClientRect();
-      const av = btn.querySelector('.prof-av').getBoundingClientRect();
-      const pbar = document.querySelector('.pbar');
-      return { lv: lv.textContent, fill: fill.style.width, inBtn: lr.left >= r.left - 0.5 && lr.bottom <= r.bottom + 0.5 && br.left >= r.left - 0.5 && br.right <= r.right + 0.5,
-        onAv: lr.left < av.right && lr.right > av.left, barH: Math.round(br.height), over: pbar.scrollWidth - pbar.clientWidth };
-    });
-    // 4레벨: 4→5 에 160, 모은 것 140 → 88%
-    assert(v.lv === '4', `  레벨 숫자 (${v.lv})`);
-    assert(v.fill === '88%', `  경험치 막대 140/160 = 88% (${v.fill})`);
-    assert(v.inBtn && v.onAv, '  프로필 칸 안, 그림 위에 얹혀 있다');
-    assert(v.barH === 2, `  막대는 칸 밑변의 얇은 줄 (${v.barH}px)`);
-    assert(v.over <= 0, `  위쪽 바가 넘치지 않는다 (${v.over})`);
+    const v = await barOf();
+    // 4레벨: 4→5 에 160, 모은 것 140 → 87% (내림)
+    assert(v.lv === 'Lv.4' && v.pct === '87%' && v.fill === '87%', `  Lv.4 · 87% · 막대 87% (${v.lv} ${v.pct} ${v.fill})`);
+    assert(v.below && v.inBtn, '  이름 밑 줄, 프로필 칸 안');
+    assert(v.barW >= 14 && v.barH >= 2.5, `  막대가 보이는 크기 (${v.barW}x${v.barH})`);
+    assert(v.over <= 0 && v.h === v.h0, `  위쪽 바가 넘치지 않고 다른 칸과 높이가 같다 (넘침 ${v.over} · 높이 ${v.h}/${v.h0})`);
     await shot('home-ko');
   }
 
@@ -128,8 +132,9 @@ try {
     assert(gone, '  뒤로가기로 창이 닫힌다');
     await p.evaluate(() => [...document.querySelectorAll('button')].find(x => /홈/.test(x.textContent))?.click());
     await p.waitForSelector('.screen.home', { timeout: 10000 }); await wait(1500);
-    const lvNow = await p.evaluate(() => document.querySelector('.prof-btn .plv')?.textContent);
-    assert(lvNow === '5', `  홈 위쪽 바도 5 (${lvNow})`);
+    const b2 = await barOf();
+    // 5레벨: 5→6 에 180, 모은 것 10 → 5%
+    assert(b2 && b2.lv === 'Lv.5' && b2.pct === '5%', `  홈 위쪽 바도 Lv.5 · 5% (${b2 && b2.lv} ${b2 && b2.pct})`);
   }
 
   console.log('프로필 → 레벨 줄 → 레벨 보상 목록');
@@ -190,7 +195,9 @@ try {
       next: document.querySelector('.att-cell.next')?.dataset.n, take: document.querySelector('.att-take').disabled, ad: document.querySelector('.att-ad').disabled,
       big: [...document.querySelectorAll('.att-cell.hi')].map(x => x.dataset.n).join(','),
       pay7: document.querySelector('.att-cell[data-n="7"] .att-pay').textContent }));
-    assert(s0.count === '이번 달 0번 출석' && s0.cells === 31 && s0.next === '1', `  처음 (${s0.count} · ${s0.cells}칸 · 다음 ${s0.next})`);
+    // [stated] 칸 수는 이번 달 날짜 수 (달은 UTC = 한국 아침 9시 기준)
+    const now = new Date(), days = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+    assert(s0.count === '이번 달 0번 출석' && s0.cells === days && s0.next === '1', `  처음 (${s0.count} · ${s0.cells}칸/${days}일 · 다음 ${s0.next})`);
     assert(!s0.take && s0.ad, '  [출석하기] 켜짐 · 광고는 출석 뒤에');
     assert(s0.big === '7,14,21,28' && s0.pay7 === '1,000', `  큰 칸 ${s0.big} · 7번째 ${s0.pay7}`);
     await shot('attend0-ko');
@@ -250,6 +257,30 @@ try {
     const d = await docNow();
     assert(/티켓은 10장까지 가질 수 있어요/.test(txt), '  "티켓은 10장까지 가질 수 있어요"');
     assert(d.tk === 10, `  티켓 그대로 10장 (${d.tk})`);
+  }
+
+  console.log('달력 칸 수는 그 달 날짜 수 — 앱 시계를 11월(30일)·2월(28일)로 옮겨 본다');
+  for (const [at, want] of [['2026-11-15T03:00:00Z', 30], ['2027-02-10T03:00:00Z', 28]]){
+    const c2 = await b.createBrowserContext(); const q = await c2.newPage();
+    await q.setViewport({ width: 360, height: 740, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    q.on('pageerror', e => errs.push(e.message.slice(0, 200)));
+    await q.evaluateOnNewDocument(t => { try {
+      localStorage.setItem('duel.lang', 'ko'); localStorage.setItem('duel.settings.v1', JSON.stringify({ tutoDone: true }));
+      const R = Date, base = new R(t).getTime(), t0 = R.now();
+      class D extends R { constructor(...a){ if (a.length) super(...a); else super(base + (R.now() - t0)); } static now(){ return base + (R.now() - t0); } }
+      window.Date = D;
+    } catch { /* 무시 */ } }, at);
+    await q.goto(`http://127.0.0.1:${VP}/?e2e=1&u=${U}m${want}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await q.waitForSelector('.screen.splash.ready', { timeout: 30000 }).catch(() => {});
+    await q.click('.screen.splash');
+    await q.waitForSelector('.home-row .cost-entry.a', { timeout: 20000 });
+    await wait(1200);
+    await q.click('.home-row .cost-entry.a');
+    await q.waitForSelector('.screen.attend', { timeout: 8000 }); await wait(1200);
+    const v = await q.evaluate(() => ({ n: document.querySelectorAll('.att-cell').length,
+      last: document.querySelector('.att-cell:last-child .att-pay')?.textContent }));
+    assert(v.n === want && v.last === (want === 28 ? '3,000' : '300'), `  ${at.slice(0, 7)} — ${v.n}칸 · 마지막 칸 ${v.last}`);
+    await c2.close();
   }
 
   assert(!errs.length, `  화면 오류 없음 (${errs.join(' | ')})`);

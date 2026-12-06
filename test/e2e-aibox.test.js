@@ -217,9 +217,7 @@ try {
   //   ① 칸 테두리 1px 에 그림이 닿지 않는다(= 안 잘렸다) ② 그림이 칸 정가운데 ③ 같은 종류끼리 키가 같다
   const ALL = { gun: [1, 2, 3, 4, 5, 6, 7, 8], melee: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
                 soccer: [1, 2, 3, 4, 5] };
-  // [stated] 상단바 프로필 그림 위에는 레벨 숫자·경험치 막대가 얹힌다 (2026-12-06) — 그림만 재려고 가린다
-  const MAG = '.cost-pav,.cost-av,.prof-av,.cost-item > i:not(.cost-arena){background-color:#ff00ff !important}'
-    + '.prof-btn .plv,.prof-btn .pxp{visibility:hidden !important}';
+  const MAG = '.cost-pav,.cost-av,.prof-av,.cost-item > i:not(.cost-arena){background-color:#ff00ff !important}';
   for (const [w, h] of [[393, 851], [360, 640]]){
     console.log(`프로필 캐릭터 · 코스튬 스킨 칸 — 정가운데 · 같은 크기 (${w}px)`);
     // 실제 폰처럼 **화면 배율 3** 으로 찍는다 — 배율 1 이면 상단바 사진이 13px 이라 픽셀 하나가 테두리에 걸린다

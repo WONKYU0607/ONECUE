@@ -28,18 +28,29 @@ const at = t => {
 const back = () => { globalThis.Date = RealDate; };
 const doc = uid => S.fakeGet(uid) || {};
 
-console.log('경험치 표 — 1→2 에 100, 한 레벨마다 +20, 최대 50');
+console.log('경험치 표 — 1→2 에 100, 한 레벨마다 +20, 상한 없음');
 {
   assert(L.xpNeed(1) === 100 && L.xpNeed(2) === 120 && L.xpNeed(49) === 1060, `  필요 경험치 (${L.xpNeed(1)}, ${L.xpNeed(2)}, ${L.xpNeed(49)})`);
   let sum = 0, ok = true;
-  for (let lv = 1; lv <= L.LV_MAX; lv++){ if (L.xpAt(lv) !== sum) ok = false; sum += L.xpNeed(lv); }
+  for (let lv = 1; lv <= 300; lv++){ if (L.xpAt(lv) !== sum) ok = false; sum += L.xpNeed(lv); }
   assert(ok, '  레벨에 닿는 누적 경험치 = 앞 레벨 필요량의 합');
   assert(L.xpAt(50) === 28420, `  50레벨까지 28,420 (${L.xpAt(50)})`);
   const v = x => { const o = L.levelOf(x); return `${o.lv}:${o.into}/${o.need}`; };
   assert(v(0) === '1:0/100' && v(99) === '1:99/100' && v(100) === '2:0/120' && v(219) === '2:119/120' && v(220) === '3:0/140',
     `  경계 (${[0, 99, 100, 219, 220].map(v).join(' ')})`);
-  assert(L.levelOf(28419).lv === 49 && L.levelOf(28420).lv === 50 && L.levelOf(28420).max && L.levelOf(10 ** 9).lv === 50,
-    '  50에서 멈춘다');
+  assert(L.levelOf(28419).lv === 49 && L.levelOf(28420).lv === 50 && L.levelOf(L.xpAt(51)).lv === 51 && L.levelOf(L.xpAt(200) - 1).lv === 199,
+    '  [stated] 50 을 넘어서도 오른다 (상한 없음)');
+  // 큰 값도 한 번에 맞게 — 레벨 경계 바로 앞·위를 넓게 훑는다
+  let wrong = 0;
+  for (let lv = 1; lv <= 3000; lv += 7) for (const d of [-1, 0, 1]){
+    const x = L.xpAt(lv) + d; if (x < 0) continue;
+    const o = L.levelOf(x); if (!(L.xpAt(o.lv) <= x && x < L.xpAt(o.lv + 1))) wrong++;
+  }
+  assert(wrong === 0, `  경계 앞뒤 어디서나 맞는 레벨 (틀림 ${wrong})`);
+  const p = x => L.levelOf(x).pct;
+  assert(p(0) === 0 && p(50) === 50 && p(99) === 99 && p(100) === 0 && p(219) === 99, `  % 는 내림 0~99 (${[0, 50, 99, 100, 219].map(p)})`);
+  // 반올림이면 달라지는 값 — 6레벨(필요 200)에서 199 = 99.5% → 100% 로 보이면 안 된다 · 2레벨에서 1/120 = 0.8% → 0%
+  assert(p(L.xpAt(6) + 199) === 99 && p(101) === 0, `  다음 레벨 직전도 99% · 0.8% 는 0% (${p(L.xpAt(6) + 199)}, ${p(101)})`);
   assert(L.levelOf(-5).lv === 1 && L.levelOf(NaN).lv === 1 && L.levelOf(undefined).lv === 1, '  이상한 값은 1레벨');
   assert(L.matchXp('win') === 30 && L.matchXp('lose') === 15 && L.matchXp('draw') === 15, '  판 경험치 승 30 · 패/무 15');
 }
@@ -51,6 +62,11 @@ console.log('레벨 보상 표');
   for (const lv of [5, 15, 25, 35, 45]) assert(bits(lv) === '1300/3/-', `  ${lv}레벨 티켓 3 + 코인 1,300 (${bits(lv)})`);
   for (const lv of [10, 20, 40]) assert(bits(lv) === '2300/0/-', `  ${lv}레벨 코인 2,300 (${bits(lv)})`);
   for (const lv of [30, 50]) assert(bits(lv) === '300/0/S', `  ${lv}레벨 스킨 + 코인 300 (${bits(lv)})`);
+  // [stated] 50 이후에도 같은 규칙 — 끝자리 5 티켓, 끝자리 0 코인 2,000, 스킨은 30 부터 20레벨마다
+  for (const lv of [55, 65, 105]) assert(bits(lv) === '1300/3/-', `  ${lv}레벨 티켓 3 + 코인 1,300 (${bits(lv)})`);
+  for (const lv of [60, 80, 100, 120]) assert(bits(lv) === '2300/0/-', `  ${lv}레벨 코인 2,300 (${bits(lv)})`);
+  for (const lv of [70, 90, 110, 130]) assert(bits(lv) === '300/0/S', `  ${lv}레벨 스킨 (${bits(lv)})`);
+  assert(bits(51) === '300/0/-' && bits(99) === '300/0/-', '  나머지는 코인 300');
   let coin = 0, tk = 0, sk = 0;
   for (let lv = 2; lv <= 50; lv++){ const r = L.levelReward(lv); coin += r.coin; tk += r.tk; sk += r.skin ? 1 : 0; }
   assert(coin === 49 * 300 + 5 * 1000 + 3 * 2000 && tk === 15 && sk === 2, `  1→50 합: 코인 ${coin} · 티켓 ${tk} · 스킨 ${sk}`);
@@ -62,6 +78,9 @@ console.log('출석 칸 보상');
   for (const [n, c] of Object.entries(want)) assert(L.attReward(+n) === c, `  ${n}번째 ${c} (${L.attReward(+n)})`);
   let sum = 0; for (let n = 1; n <= 31; n++) sum += L.attReward(n);
   assert(sum === 24 * 200 + 1000 + 1500 + 2000 + 3000 + 3 * 300, `  한 달 다 하면 ${sum.toLocaleString()} 코인`);
+  // [stated] 칸 수는 그 달 날짜 수
+  const dd = ['2026-01', '2026-02', '2028-02', '2100-02', '2026-04', '2026-06', '2026-11', '2026-12'].map(L.attDays).join(',');
+  assert(dd === '31,28,29,28,30,30,30,31', `  달마다 칸 수 (${dd})`);
 }
 
 console.log('봇 레벨은 전적으로 — 판마다 같은 식으로 쌓인 것과 같다');
@@ -159,6 +178,19 @@ console.log('30·50레벨 — 안 가진 코인 스킨·아레나 하나, 다 �
   assert(r4.ok && r4.skins.length === 2 && r4.skins[0].id !== r4.skins[1].id, `  두 레벨을 한 번에 넘기면 서로 다른 둘 (${JSON.stringify(r4.skins)})`);
 }
 
+console.log('50 을 넘어서도 — 같은 규칙으로 받는다');
+{
+  const u = 'lv60';
+  const own = { gun: COIN_SKINS.gun.map(x => x.id), melee: COIN_SKINS.melee.map(x => x.id), arena: [6, 7] };
+  S.fakePut(u, { coin: 0, xp: L.xpAt(71), lvGot: 50, tk: 0, at: Date.now(), own });
+  const r = await S.claimLevel(u);
+  // 51~71: 300 x 21 + 55·65 각 1,000 + 60 2,000 + 70 스킨(아레나 8번 하나 남음) · 티켓 6
+  assert(r.ok && r.from === 50 && r.to === 71 && r.coin === 21 * 300 + 2000 + 2000 && r.tk === 6,
+    `  51~71레벨 (코인 ${r.coin} · 티켓 ${r.tk})`);
+  assert(r.skins.length === 1 && r.skins[0].kind === 'arena' && r.skins[0].id === 8, `  70레벨 스킨 (${JSON.stringify(r.skins)})`);
+  assert(doc(u).lvGot === 71, '  받은 레벨 71');
+}
+
 console.log('코인으로 티켓 사기 — 10장까지');
 {
   at('2026-12-07T03:00:00Z');
@@ -202,6 +234,19 @@ console.log('월 출석 — n번째 출석이 n번째 칸, 코인만');
   assert(j.att.m === '2027-01' && j.att.n === 0, `  1월이 되면 0칸 (${JSON.stringify(j.att)})`);
   const j1 = await S.claimAttend(u);
   assert(j1.ok && j1.att.n === 1 && j1.coin === 200, '  1월 첫 출석은 1번째 칸');
+  back();
+}
+
+console.log('30일까지 있는 달은 30칸 — 그 위로는 안 찬다');
+{
+  const u = 'att4';
+  at('2026-11-30T05:00:00Z');
+  S.fakePut(u, { coin: 0, att: { m: '2026-11', n: 30, last: '2026-11-29', ad: false } });   // 고친 값처럼 이미 30칸
+  const r = await S.claimAttend(u);
+  assert(!r.ok && r.why === 'full' && doc(u).coin === 0, `  11월은 30칸까지 (${r.why})`);
+  S.fakePut(u, { att: { m: '2026-11', n: 29, last: '2026-11-29', ad: false } });
+  const r2 = await S.claimAttend(u);
+  assert(r2.ok && r2.att.n === 30 && r2.coin === 300, '  30번째 칸은 받는다');
   back();
 }
 

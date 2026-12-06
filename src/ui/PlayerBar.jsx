@@ -31,7 +31,7 @@ export default function PlayerBar({ onSettings, onFriends, onLevels }){
   // 판이 끝나고 돌아올 때도 다시 받아야 방금 깎인 게 반영된다
   // [stated] **서버가 깨면 다시 받는다.** 예전엔 화면을 켤 때 한 번 두드려 보고 끝이라,
   // 자고 있으면 코인 0 · 티켓 기기값으로 굳은 채 영영 안 고쳐졌다 (순위표는 이미 이 방식이다)
-  // [stated] **레벨·경험치 막대** (2026-12-06) — 프로필 칸 안에. 칸 폭은 그대로(그림 위에 레벨, 칸 밑변에 막대)
+  // [stated] **레벨·경험치 막대·%** (2026-12-06) — 프로필 칸 안, 이름 밑 줄
   const [lv, setLv] = useState(levelNow());
   useEffect(() => onLevel(() => setLv(levelNow())), []);
   const [coin, setCoin] = useState(coinNow());
@@ -67,9 +67,17 @@ export default function PlayerBar({ onSettings, onFriends, onLevels }){
         <button className="pcell prof-btn" onClick={() => setProf(true)} aria-label={t('home.profile')}>
           {/* [stated] 코스튬에서 고른 **프로필 캐릭터** (기본 또는 보유 스킨) */}
           <ProfAvatar />
-          <span className="prof-name">{getNick()}</span>
-          {lv.known && <span className="plv">{lv.lv}</span>}
-          {lv.known && <span className="pxp"><i style={{ width: (lv.max ? 100 : Math.round(lv.into / Math.max(1, lv.need) * 100)) + '%' }} /></span>}
+          {/* [stated] **이름 밑에 레벨 · 경험치 막대 · %** (2026-12-06). 레벨을 모르면(서버에게 못 받음) 이름만 */}
+          <span className="prof-txt">
+            <span className="prof-name">{getNick()}</span>
+            {lv.known && (
+              <span className="plv-row">
+                <span className="plv">{t('lv.short', { n: lv.lv })}</span>
+                <span className="pxp"><i style={{ width: lv.pct + '%' }} /></span>
+                <span className="ppct">{lv.pct}%</span>
+              </span>
+            )}
+          </span>
         </button>
 
         <span className="pcell pscore">

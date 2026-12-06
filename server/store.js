@@ -1139,7 +1139,7 @@ import {
   BUY_TK_MAX, BUY_SOC_MAX, PLAY_DAY_MAX, countsOf as questCounts, matchCoin, aiStagePay,
   AD_DAY_MAX, AD_FFA_MAX, TICKET_HOLD
 } from '../src/state/quests.js';
-import { XP_QUEST, matchXp, xpOfDoc, levelOf, levelReward, LV_SKIN_COIN, attReward, ATT_CELLS } from '../src/state/level.js';
+import { XP_QUEST, matchXp, xpOfDoc, levelOf, levelReward, LV_SKIN_COIN, attReward, attDays } from '../src/state/level.js';
 import { COIN_SKINS, COIN_ARENAS } from '../src/game/skins.js';
 
 // **검사 전용** — `E2E_FAKE_STORE=1` 이면 파이어스토어 없이 같은 코드를 돌린다.
@@ -1574,7 +1574,7 @@ function attOf(v){
   const m = monthKey(Date.now()), today = dayKey();
   const a = v && v.att;
   const ok = !!a && typeof a === 'object' && a.m === m;
-  const n = ok ? Math.max(0, Math.min(ATT_CELLS, a.n | 0)) : 0;
+  const n = ok ? Math.max(0, Math.min(attDays(m), a.n | 0)) : 0;
   const last = ok ? String(a.last || '') : '';
   return { m, n, last, done: last === today, ad: ok && last === today && !!a.ad, day: today };
 }
@@ -1587,7 +1587,8 @@ export async function claimAttend(uid){
       const v = d.exists ? d.data() : {};
       const a = attOf(v);
       if (a.done) return { ok: false, why: 'done', att: a, total: v.coin | 0 };
-      if (a.n >= ATT_CELLS) return { ok: false, why: 'full', att: a, total: v.coin | 0 };
+      // [stated] 칸 수는 그 달 날짜 수 — 하루 한 칸이라 정상이면 안 걸린다(고친 값 대비)
+      if (a.n >= attDays(a.m)) return { ok: false, why: 'full', att: a, total: v.coin | 0 };
       const n = a.n + 1, coin = attReward(n);
       const coinNow = (v.coin | 0) + coin;
       const att = { m: a.m, n, last: a.day, ad: false };

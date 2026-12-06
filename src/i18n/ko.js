@@ -454,7 +454,6 @@ export default {
   'lv.title': '레벨 보상',
   'lv.up': '레벨 업!',
   'lv.xp': '{a} / {b} XP',
-  'lv.max': '최고 레벨',
   'lv.coin': '코인 {n}',
   'lv.tk': '티켓 {n}장',
   'lv.tkCap': '티켓은 {n}장까지만 들어가요',

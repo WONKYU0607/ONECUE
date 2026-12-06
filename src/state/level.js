@@ -14,22 +14,25 @@ export const XP_QUEST = 20;
 export const matchXp = res => (res === 'win' ? XP_WIN : XP_LOSE);
 
 // ── 레벨 ──────────────────────────────────────────────────────
-// [stated] **1→2 에 100, 한 레벨마다 20씩 더.** 최대 50
-export const LV_MAX = 50;
+// [stated] **1→2 에 100, 한 레벨마다 20씩 더.** [stated] **상한 없음** (2026-12-06 — 처음엔 50 이었다)
 /** `lv` 에서 `lv+1` 로 가는 데 드는 경험치 */
 export const xpNeed = lv => 100 + 20 * (lv - 1);
 /** `lv` 에 처음 닿는 누적 경험치 (1레벨은 0) */
 export function xpAt(lv){
-  const n = Math.max(0, Math.min(LV_MAX, lv | 0) - 1);
+  const n = Math.max(0, (lv | 0) - 1);
   return 100 * n + 10 * n * (n - 1);
 }
-/** 누적 경험치 → `{ lv, into(이번 레벨에서 모은 것), need(다음까지 필요한 것), max }` */
+/** 누적 경험치 → `{ lv, into(이번 레벨에서 모은 것), need(다음까지 필요한 것), pct(0~99) }`.
+ *  `xpAt` 의 역함수로 바로 구하고(경험치가 아무리 커도 한 번에) 경계에서 한 칸씩 바로잡는다 */
 export function levelOf(xp){
   const x = Math.max(0, Number.isFinite(xp) ? Math.floor(xp) : 0);
-  let lv = 1;
-  while (lv < LV_MAX && x >= xpAt(lv + 1)) lv++;
-  if (lv >= LV_MAX) return { lv: LV_MAX, into: 0, need: 0, max: true };
-  return { lv, into: x - xpAt(lv), need: xpNeed(lv), max: false };
+  // 100n + 10n(n-1) = x  →  10n² + 90n − x = 0
+  let lv = 1 + Math.max(0, Math.floor((-90 + Math.sqrt(8100 + 40 * x)) / 20));
+  while (lv > 1 && xpAt(lv) > x) lv--;
+  while (xpAt(lv + 1) <= x) lv++;
+  const into = x - xpAt(lv), need = xpNeed(lv);
+  // 100% 는 다음 레벨이 된 순간이라 내림으로 0~99 만 나온다
+  return { lv, into, need, pct: Math.floor(into * 100 / need) };
 }
 export const lvOf = xp => levelOf(xp).lv;
 
@@ -49,15 +52,17 @@ export const xpOfDoc = v => (!v ? 0 : (v.bot ? recordXp(v.record) : Math.max(0, 
 // ── 레벨 보상 ─────────────────────────────────────────────────
 // [stated] 그 레벨에 **닿을 때마다**:
 //   매 레벨 코인 300
-//   5·15·25·35·45  티켓 3장 + 코인 1,000
-//   10·20·40       코인 2,000
-//   30·50          코인 스킨·아레나 중 안 가진 것 하나 (다 가졌으면 코인 5,000)
+//   5·15·25·35·45 …  티켓 3장 + 코인 1,000          (끝자리 5)
+//   10·20·40·60 …    코인 2,000                     (끝자리 0, 스킨 레벨 빼고)
+//   30·50·70·90 …    코인 스킨·아레나 중 안 가진 것 하나 (다 가졌으면 코인 5,000)
+// [stated] 50 이후에도 **같은 규칙 그대로** (2026-12-06 상한을 없애며) — 스킨은 30 부터 20레벨마다
 export const LV_COIN = 300;
 export const LV_SKIN_COIN = 5000;
+export const isSkinLv = lv => lv >= 30 && (lv - 30) % 20 === 0;
 export function levelReward(lv){
   const r = { lv, coin: LV_COIN, tk: 0, skin: false };
   if (lv % 10 === 5){ r.coin += 1000; r.tk = 3; }
-  else if (lv === 30 || lv === 50) r.skin = true;
+  else if (isSkinLv(lv)) r.skin = true;
   else if (lv % 10 === 0) r.coin += 2000;
   return r;
 }
@@ -67,7 +72,14 @@ export function levelReward(lv){
 // 1일(한국 아침 9시 = 퀘스트와 같은 때)에 처음부터. **코인만** 준다:
 //   보통 칸 200 · 7번째 1,000 · 14번째 1,500 · 21번째 2,000 · 28번째 3,000 · 29~31번째 300
 // [stated] 광고를 보면 그날 보상을 한 번 더 (하루 한 번)
+// [stated] **칸 수는 그 달 날짜 수** (2026-12-06 — 28·29·30·31). 하루에 한 칸이라 그보다 많이 찰 수 없다
 export const ATT_CELLS = 31;
+/** 그 달(`'YYYY-MM'`) 날짜 수. 모양이 이상하면 31 */
+export function attDays(m){
+  const y = +String(m).slice(0, 4), mo = +String(m).slice(5, 7);
+  if (!(y > 0 && mo >= 1 && mo <= 12)) return ATT_CELLS;
+  return new Date(Date.UTC(y, mo, 0)).getUTCDate();
+}
 export function attReward(n){
   if (n === 7) return 1000;
   if (n === 14) return 1500;

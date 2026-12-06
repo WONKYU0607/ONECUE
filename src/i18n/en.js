@@ -454,7 +454,6 @@ export default {
   'lv.title': 'Level Rewards',
   'lv.up': 'Level Up!',
   'lv.xp': '{a} / {b} XP',
-  'lv.max': 'Max level',
   'lv.coin': '{n} coins',
   'lv.tk': '{n} tickets',
   'lv.tkCap': 'You can hold up to {n} tickets',

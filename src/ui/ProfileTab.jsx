@@ -165,8 +165,8 @@ export default function ProfileTab({ onClose, onFriends, onLevels }){
         {/* [stated] **레벨·경험치** (2026-12-06) — 누르면 레벨 보상 목록 */}
         <button className="prof-card prof-lv" onClick={() => { if (onLevels){ onClose(); onLevels(); } }} disabled={!onLevels}>
           <span className="lv-badge">{t('lv.short', { n: lv.lv })}</span>
-          <span className="lv-bar"><i style={{ width: (lv.max ? 100 : Math.round(lv.into / Math.max(1, lv.need) * 100)) + '%' }} /></span>
-          <span className="lv-xp">{lv.max ? t('lv.max') : t('lv.xp', { a: lv.into.toLocaleString(), b: lv.need.toLocaleString() })}</span>
+          <span className="lv-bar"><i style={{ width: lv.pct + '%' }} /></span>
+          <span className="lv-xp">{t('lv.xp', { a: lv.into.toLocaleString(), b: lv.need.toLocaleString() })}</span>
           {onLevels && <span className="val">›</span>}
         </button>
 
