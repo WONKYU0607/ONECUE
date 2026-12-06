@@ -1,7 +1,9 @@
 // [stated] **월 출석 창** (2026-12-06) — 홈 위에 뜨는 창.
 //
 // [stated] **앱을 켜고 홈에 오면 오늘 출석을 안 했을 때 자동으로 맨 먼저 뜬다** (App 이 연다). 홈 달력 칸으로도 연다.
-// [stated] **[출석하기] 를 누르면 오늘 칸에 도장이 찍히는 연출**과 함께 받는다.
+// [stated] **누를 것 없이 창이 뜨면 알아서 오늘 칸에 도장이 찍히고 보상이 들어간다** (2026-12-06 — 처음엔 [출석하기] 를
+// 눌러야 했다). 창이 다 펼쳐진 뒤(`AUTO_MS`) 받으러 가고, 서버가 받았다고 하면 도장이 내려온다.
+// 서버가 자는 중이면 깰 때까지 기다렸다가 찍는다. 끝내 못 받았으면 그때만 [출석하기] 로 다시 할 수 있다
 //
 // 이번 달 **n번째 출석이 n번째 칸** (빠진 날이 있어도 다음 칸부터). 칸 수는 그 달 날짜 수. 1일(한국 아침 9시)에 처음부터.
 // 코인만 준다 — 보통 200 · 7번째 1,000 · 14번째 1,500 · 21번째 2,000 · 28번째 3,000 · 29~31번째 300.
@@ -21,6 +23,8 @@ import { t, getLang } from '../i18n/index.js';
 const AD_TXT = { on: 'att.ad', free: 'att.adFree' };
 // 도장이 내려와 칸에 닿는 순간 (CSS `attStampIn` 의 55%) — 그때 소리를 낸다
 const STAMP_HIT_MS = 260;
+// 창이 튀어나오는 움직임(.34초)이 끝난 뒤 받으러 간다 — 도장이 창과 같이 흔들리지 않게
+const AUTO_MS = 380;
 
 /** 그 달 이름 — 한국어 "12월", 영어 "December" */
 function monthName(m){
@@ -41,6 +45,7 @@ export default function AttendPop({ onClose }){
   const [off, setOff] = useState(false);
   const [noads, setNoads] = useState(noadsNow());
   const [stamp, setStamp] = useState(0);         // 방금 도장을 찍는 칸 번호 (연출 중)
+  const [failed, setFailed] = useState(false);   // 알아서 받기가 끝내 안 됐다 → [출석하기] 로 다시
 
   useOverlayBack(true, () => { onClose(); return true; });
   useEffect(() => onNoads(v => setNoads(v)), []);
@@ -48,7 +53,8 @@ export default function AttendPop({ onClose }){
   useEffect(() => onCoin(c => { setC(c); setCKnown(true); }), []);
 
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; }, []);
+  // 개발 화면의 StrictMode 는 붙였다 뗐다 다시 붙인다 — 다시 붙을 때 살아 있다고 되돌린다
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const load = useCallback(async () => {
     const r = await fetchQuest();
     if (r && r.ok){
@@ -76,7 +82,7 @@ export default function AttendPop({ onClose }){
 
   const take = async () => {
     if (busy || !a || done) return;
-    setBusy(true); setPend('take'); setMsg('');
+    setBusy(true); setPend('take'); setMsg(''); setFailed(false);
     const r = await sendWhenUp(() => claimAttend(), {
       waitFirst: net, alive: () => mounted.current, onWait: () => setMsg(t(isOffline() ? 'err.waitNet' : 'err.waitAuto')) });
     if (r.cancelled) return;
@@ -92,12 +98,30 @@ export default function AttendPop({ onClose }){
       }
       return;
     }
-    if (r.gaveUp){ setMsg(t('err.waitClaim')); return; }
+    if (r.gaveUp){ setMsg(t('err.waitClaim')); setFailed(true); return; }
     // 서버가 "이미 했다" 고 하면(다른 기기·답만 끊김) 실패가 아니다 — 받아 온 값이 칸을 채운다
     await load();
     const now = attNow();
-    setMsg(now && now.done ? '' : t('q.fail'));
+    const ok = !!(now && now.done);
+    setMsg(ok ? '' : t('q.fail'));
+    if (!ok && mounted.current) setFailed(true);
   };
+
+  // [stated] **창이 뜨면 알아서 받는다** — 한 번만 (실패하면 [출석하기] 로 다시)
+  const autoTried = useRef(false);
+  const takeRef = useRef(take);
+  takeRef.current = take;
+  // 기다리는 동안 `a` 가 새 값으로 바뀌어도(서버 답·30초 확인) 걸어 둔 시계를 지우지 않는다 — 지우면 다시 안 건다.
+  // 창이 닫혔으면 시계가 울려도 아무것도 안 한다
+  useEffect(() => {
+    if (autoTried.current || !a || done) return;
+    autoTried.current = true;
+    setTimeout(() => { if (mounted.current) takeRef.current(); }, AUTO_MS);
+  }, [a, done]);
+
+  // 받으러 가기 전·받는 중에는 [출석하기] 대신 도는 표시 (눌러야 하는 것처럼 보이지 않게).
+  // 서버에 끝내 못 닿았거나(`off`·포기) 받기가 실패했을 때만 [출석하기]
+  const auto = !done && !failed && !off && !(net && gaveUp);
 
   // ── 광고 보고 한 번 더 ──
   const canAd = !!a && done && !a.ad;
@@ -186,11 +210,12 @@ export default function AttendPop({ onClose }){
         <p className="att-rule">{t('att.rule')}</p>
 
         <div className="att-acts">
-          {/* 오늘 출석 전이면 [출석하기], 했으면 창을 닫는 [확인] */}
+          {/* 받는 중이면 도는 표시, 받았으면 창을 닫는 [확인]. 자동으로 못 받았을 때만 [출석하기] */}
           {done
             ? <button className="sheet-go att-take ok" onClick={onClose}>{t('common.ok')}</button>
-            : <button className={'sheet-go att-take' + (pend === 'take' ? ' pend' : '')} disabled={busy || !a}
-                      onClick={take} aria-busy={pend === 'take'} aria-label={pend === 'take' ? t('q.taking') : undefined}>
+            : <button className={'sheet-go att-take' + (pend === 'take' || auto ? ' pend' : '')} disabled={busy || !a || auto}
+                      onClick={take} aria-busy={pend === 'take' || auto}
+                      aria-label={pend === 'take' || auto ? t('q.taking') : undefined}>
                 {t('att.take')}
               </button>}
           {/* 오늘 출석한 뒤에만 켜진다. 받았으면 꺼지고 글이 바뀐다 */}
