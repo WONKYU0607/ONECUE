@@ -2,7 +2,7 @@
 //
 // 개발 서버 + 진짜 게임 서버(가짜 저장소)로 돌린다:
 //  1. 코스튬 → [칭호] 칸: 장착한 칭호 · 얻은 수 N/50 · 목록(얻은 것 먼저) · 못 얻은 건 '지금 / 목표 · N 남음'
-//  2. 얻은 칭호 [장착] → 바로 바뀌고 서버에도 들어간다 · 다시 켜도 그대로
+//  2. 얻은 칭호 [장착] → 바로 바뀌고 서버에도 들어간다 · 다시 켜도 그대로 · 프로필 창 이름 밑에 칭호
 //  3. 빠른 매칭 VS 화면에 내 칭호 (등급 색)
 //  4. 체력이 가득 찬 채 이기면 — 서버가 판 결과로 업적을 세서 '무결점'·'총잡이'(총격전 10승) 를 얻는다
 //  5. [해제] → 서버에서도 벗는다 · 영어 화면
@@ -124,6 +124,15 @@ try {
     const v2 = await listOf();
     assert(v2.cur === '개근생' && v2.rows[0].on, '  다시 켜도 그대로');
     await back();
+    // [stated] 프로필 창 이름 밑에 칭호 (위쪽 바는 자리가 없어 여기로)
+    await p.waitForSelector('.screen.home', { timeout: 8000 }); await wait(400);
+    await p.click('.prof-btn'); await p.waitForSelector('.prof-tab .prof-nick', { timeout: 5000 }); await wait(300);
+    const pt = await p.evaluate(() => { const x = document.querySelector('.prof-tab .prof-title'), n = document.querySelector('.prof-tab .prof-nick');
+      return x && { txt: x.textContent, cls: x.className, below: x.getBoundingClientRect().top >= n.getBoundingClientRect().bottom - 0.5,
+        barTitle: !!document.querySelector('.pbar .prof-title, .pbar .x-title') }; });
+    assert(pt && pt.txt === '개근생' && /rar0/.test(pt.cls) && pt.below && !pt.barTitle, `  프로필 창 이름 밑에 칭호 · 위쪽 바에는 없음 (${JSON.stringify(pt)})`);
+    await shot('prof-title-ko');
+    await back();
   }
 
   console.log('빠른 매칭 VS 화면에 내 칭호 · 체력 가득 승리로 업적이 쌓인다');
@@ -182,6 +191,12 @@ try {
     for (let i = 0; i < 20 && (d = await docNow()).title !== ''; i++) await wait(200);
     const v2 = await listOf();
     assert(d.title === '' && v2.cur === '칭호 없음' && !v2.rows.some(r => r.on), `  [해제] (${JSON.stringify(d.title)} · ${v2.cur})`);
+    // 벗으면 프로필 창에서도 없다 (줄 자체가 없다)
+    await back(); await p.waitForSelector('.screen.home', { timeout: 8000 }); await wait(300);
+    await p.click('.prof-btn'); await p.waitForSelector('.prof-tab .prof-nick', { timeout: 5000 }); await wait(300);
+    assert(await p.evaluate(() => !document.querySelector('.prof-tab .prof-title')), '  벗으면 프로필 창에도 칭호 줄이 없다');
+    await back();
+    await openTitles();
     // [코스튬] 칸으로 돌아가면 원래 화면
     await p.evaluate(() => document.querySelector('.cost-tabs .shop-chip').click()); await wait(300);
     assert(await p.evaluate(() => !document.querySelector('.ttl') && !!document.querySelector('.cost-sec')), '  [코스튬] 칸은 그대로');

@@ -1686,7 +1686,7 @@ border:1px solid #f0c86e;background:#141a28;font-family:var(--gf);color:#e8e8f0;
 .rar1{--rc:#6cc4ff}
 .rar2{--rc:#c99bff}
 .rar3{--rc:#ffd34d}
-.ttl-name.rar3,.ttl-cur.rar3,.vs-title.rar3{
+.ttl-name.rar3,.ttl-cur.rar3,.vs-title.rar3,.prof-title.rar3{
   background:linear-gradient(90deg,#ff6b81,#ffb13b,#ffe766,#6dff9e,#5fd2ff,#9a8cff,#ee7bff,#ff6b81) 0 0 / 200% 100%;
   -webkit-background-clip:text;background-clip:text;color:transparent;animation:lvFlow 3s linear infinite}
 /* VS 화면 — 이름 밑 한 줄 */
@@ -1728,7 +1728,11 @@ border:1px solid #f0c86e;background:#141a28;font-family:var(--gf);color:#e8e8f0;
 .ttl-num{flex:0 0 auto;font:400 11px/1 var(--gf);color:#8ea3bf;white-space:nowrap}
 .ttl-row.got .ttl-num{color:var(--rc)}
 .ttl-eq{flex:0 0 auto;align-self:center}
-@media (prefers-reduced-motion: reduce){ .ttl-name.rar3,.ttl-cur.rar3,.vs-title.rar3{animation:none} }
+/* 프로필 창 — 이름 밑 (2026-12-07) */
+.prof-ncol{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0}
+.prof-title{font:400 15px/1.15 var(--gf);color:var(--rc);white-space:nowrap;letter-spacing:.02em;
+  filter:drop-shadow(0 1px 0 rgba(0,0,0,.6))}
+@media (prefers-reduced-motion: reduce){ .ttl-name.rar3,.ttl-cur.rar3,.vs-title.rar3,.prof-title.rar3{animation:none} }
 
 /* ══ [stated] 게임 창 — 레벨업 · 출석 (2026-12-06 "성의껏") ══════════════════
    상점 상세 창과 같은 말씨: 어두운 남색 판 + 금빛 테두리 · 금색 버튼(`.sheet-go`) · 닫기(`.sheet-x`).

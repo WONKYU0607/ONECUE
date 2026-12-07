@@ -9,6 +9,9 @@ import { resyncAccount } from '../cloud/sync.js';
 import { t } from '../i18n/index.js';
 import useOverlayBack from './useOverlayBack.js';
 import { levelNow, onLevel } from '../state/levelclient.js';
+import { achNow, onAch } from '../state/achclient.js';
+import { ACH_BY } from '../state/achieve.js';
+import { achName } from './achText.js';
 
 // 프로필 탭. 캐릭터 옆에 닉네임, 오른쪽 위에 수정 버튼
 export default function ProfileTab({ onClose, onFriends, onLevels }){
@@ -16,6 +19,10 @@ export default function ProfileTab({ onClose, onFriends, onLevels }){
   // [stated] 레벨 (2026-12-06) — 누르면 레벨 보상 목록
   const [lv, setLv] = useState(levelNow());
   useEffect(() => onLevel(() => setLv(levelNow())), []);
+  // [stated] **칭호는 프로필 창 이름 밑에** (2026-12-07 — 위쪽 바는 자리가 없어 여기로). 장착한 것만, 등급 색
+  const [title, setTitle] = useState(achNow().title);
+  useEffect(() => onAch(() => setTitle(achNow().title)), []);
+  const titleA = ACH_BY.get(title);
   const [color, setC] = useState(getColor());
   // 순위는 서버·구름에서 받아오므로 **화면이 먼저 뜨고 값은 나중에 채워진다**.
   // 못 받아도 화면은 그대로 떠야 한다 (서버가 자고 있을 수 있다)
@@ -152,7 +159,10 @@ export default function ProfileTab({ onClose, onFriends, onLevels }){
               </button>
             </div>
           ) : (
-            <span className="prof-nick">{nick}</span>
+            <span className="prof-ncol">
+              <span className="prof-nick">{nick}</span>
+              {titleA && <span className={'prof-title rar' + titleA.r}>{achName(titleA.id)}</span>}
+            </span>
           )}
         </div>
 
