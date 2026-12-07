@@ -3,7 +3,7 @@
 // 개발 서버 + 진짜 게임 서버(가짜 저장소)로 돌린다:
 //  1. 위쪽 바에 레벨과 경험치 막대
 //  2. 빠른 매칭에서 이기면 결과 화면에 +30 XP, 레벨이 오르면 **보상이 바로 들어가고** 레벨업 창
-//     (5레벨: 코인 1,300 + 티켓 3 — 들고 있는 최대 10장이라 들어간 장수만. [stated] 스킨은 안 준다)
+//     (10레벨: 코인 2,300 + 티켓 3 — 들고 있는 최대 10장이라 들어간 장수만. [stated] 티켓은 10레벨마다, 스킨은 안 준다)
 //  3. 프로필 → 레벨 줄 → 레벨 보상 목록 (받은 줄 · 다음 줄)
 //  4. 홈 달력 칸 빨간 점 → 출석 창 → 출석하면 칸에 도장 찍히는 연출, 코인 +200, 점이 사라진다 → 광고(웹은 가짜 광고)로 한 번 더
 //  5. 상점에서 10장이면 [구매] 가 꺼진다 ([stated] "티켓은 10장까지" 문구는 없다)
@@ -43,8 +43,8 @@ const api = (q = {}) => fetch(`http://127.0.0.1:${SP}/quest?` + new URLSearchPar
 const put = v => api({ act: '__put', v: JSON.stringify(v) });
 const docNow = async () => (await api({ act: '__get' })).v || {};
 
-// 4레벨, 5레벨까지 20 남음 — 한 판 이기면(+30) 5레벨. 티켓 9장(그 판에 1장 써서 8장 → 5레벨 보상 3장 중 2장만 들어간다)
-await put({ coin: 0, xp: xpAt(5) - 20, lvGot: 4, tk: 9, at: Date.now() });
+// 9레벨, 10레벨까지 19 남음 — 한 판 이기면(+30) 10레벨. 티켓 9장(그 판에 1장 써서 8장 → 10레벨 보상 3장 중 2장만 들어간다)
+await put({ coin: 0, xp: xpAt(10) - 19, lvGot: 9, tk: 9, at: Date.now() });
 
 const b = await puppeteer.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
 const errs = [];
@@ -84,15 +84,15 @@ try {
     await p.waitForSelector('.prof-btn .plv-row', { timeout: 15000 });
     await wait(800);
     const v = await barOf();
-    // 4레벨: 4→5 에 160, 모은 것 140 → 87% (내림)
-    assert(v.lv === 'Lv.4' && v.pct === '87%' && v.fill === '87%', `  Lv.4 · 87% · 막대 87% (${v.lv} ${v.pct} ${v.fill})`);
+    // 9레벨: 9→10 에 260, 모은 것 241 → 92.7% 를 내림해 92% (반올림이면 93)
+    assert(v.lv === 'Lv.9' && v.pct === '92%' && v.fill === '92%', `  Lv.9 · 92% · 막대 92% (${v.lv} ${v.pct} ${v.fill})`);
     assert(v.below && v.inBtn, '  이름 밑 줄, 프로필 칸 안');
     assert(v.barW >= 14 && v.barH >= 2.5, `  막대가 보이는 크기 (${v.barW}x${v.barH})`);
     assert(v.over <= 0 && v.h === v.h0, `  위쪽 바가 넘치지 않고 다른 칸과 높이가 같다 (넘침 ${v.over} · 높이 ${v.h}/${v.h0})`);
     await shot('home-ko');
   }
 
-  console.log('빠른 매칭에서 이기면 +30 XP, 5레벨 — 보상이 바로 들어가고 레벨업 창');
+  console.log('빠른 매칭에서 이기면 +30 XP, 10레벨 — 보상이 바로 들어가고 레벨업 창');
   {
     const d0 = await docNow();
     await p.click('.pvp-pane'); await wait(300);
@@ -119,15 +119,15 @@ try {
         cards: [...m.querySelectorAll('.lvup-card')].map(x => x.innerText.replace(/\s+/g, ' ').trim()),
         txt: m.innerText, onResult: !!document.querySelector('.res-coin') };
     });
-    assert(pop && pop.t === '레벨 업!' && pop.num === '5' && pop.sub === 'Lv.5 달성', `  레벨업 창 (${pop && pop.t} ${pop && pop.num} ${pop && pop.sub})`);
+    assert(pop && pop.t === '레벨 업!' && pop.num === '10' && pop.sub === 'Lv.10 달성', `  레벨업 창 (${pop && pop.t} ${pop && pop.num} ${pop && pop.sub})`);
     assert(pop.onResult, '  결과 화면 위에 뜬다');
     // 9장에서 이 판에 1장 썼다(8장) → 3장 중 2장만 들어가 10장 — 들어간 장수만 보인다
-    assert(pop.cards.length === 2 && pop.cards[0] === '+1,300 코인' && pop.cards[1] === '+2 티켓', `  보상 칸: ${pop.cards.join(' / ')}`);
+    assert(pop.cards.length === 2 && pop.cards[0] === '+2,300 코인' && pop.cards[1] === '+2 티켓', `  보상 칸: ${pop.cards.join(' / ')}`);
     assert(!/10장|스킨|아레나/.test(pop.txt), '  "10장까지" 문구·스킨이 없다');
     await shot('lvup-ko');
     const d1 = await docNow();
-    assert(d1.xp === d0.xp + 30 && d1.lvGot === 5, `  서버: 경험치 +30, 받은 레벨 5 (${d1.xp}, ${d1.lvGot})`);
-    assert(d1.coin === (d0.coin | 0) + 100 + 1300, `  서버: 코인 = 판 100 + 레벨 1,300 (${d0.coin | 0} → ${d1.coin})`);
+    assert(d1.xp === d0.xp + 30 && d1.lvGot === 10, `  서버: 경험치 +30, 받은 레벨 10 (${d1.xp}, ${d1.lvGot})`);
+    assert(d1.coin === (d0.coin | 0) + 100 + 2300, `  서버: 코인 = 판 100 + 레벨 2,300 (${d0.coin | 0} → ${d1.coin})`);
     assert(d1.tk === 10, `  서버: 티켓 10장 (${d1.tk})`);
     assert(reqs.filter(x => x === 'lvl').length === 1, `  레벨 받기 요청은 한 번 (${reqs.filter(x => x === 'lvl').length})`);
     // 하단 뒤로가기는 창부터 닫는다
@@ -137,15 +137,15 @@ try {
     await p.evaluate(() => [...document.querySelectorAll('button')].find(x => /홈/.test(x.textContent))?.click());
     await p.waitForSelector('.screen.home', { timeout: 10000 }); await wait(1500);
     const b2 = await barOf();
-    // 5레벨: 5→6 에 180, 모은 것 10 → 5%
-    assert(b2 && b2.lv === 'Lv.5' && b2.pct === '5%', `  홈 위쪽 바도 Lv.5 · 5% (${b2 && b2.lv} ${b2 && b2.pct})`);
+    // 10레벨: 10→11 에 280, 모은 것 11 → 3.9% 를 내림해 3%
+    assert(b2 && b2.lv === 'Lv.10' && b2.pct === '3%', `  홈 위쪽 바도 Lv.10 · 3% (${b2 && b2.lv} ${b2 && b2.pct})`);
   }
 
   console.log('프로필 → 레벨 줄 → 레벨 보상 목록');
   {
     await p.click('.prof-btn'); await p.waitForSelector('.prof-lv', { timeout: 5000 });
     const row = await p.evaluate(() => document.querySelector('.prof-lv').innerText.replace(/\s+/g, ' '));
-    assert(/Lv\.5/.test(row) && /10 \/ 180 XP/.test(row), `  프로필에 레벨·경험치 (${row})`);
+    assert(/Lv\.10/.test(row) && /11 \/ 280 XP/.test(row), `  프로필에 레벨·경험치 (${row})`);
     await shot('prof-ko');
     await p.click('.prof-lv');
     await p.waitForSelector('.screen.levels', { timeout: 5000 });
@@ -153,16 +153,18 @@ try {
     const v = await p.evaluate(() => {
       const rows = [...document.querySelectorAll('.lv-row')];
       const at = n => rows.find(r => r.dataset.lv === String(n));
-      const list = document.querySelector('.lv-list').getBoundingClientRect(), nx = at(6).getBoundingClientRect();
+      const list = document.querySelector('.lv-list').getBoundingClientRect(), nx = at(11).getBoundingClientRect();
       return { n: rows.length, got: rows.filter(r => r.classList.contains('got')).map(r => r.dataset.lv).join(','),
         next: rows.filter(r => r.classList.contains('next')).map(r => r.dataset.lv).join(','),
         r5: at(5).innerText.replace(/\s+/g, ' '), r30: at(30).innerText.replace(/\s+/g, ' '), r10: at(10).innerText.replace(/\s+/g, ' '),
         nextSeen: nx.top >= list.top && nx.bottom <= list.bottom, prof: !!document.querySelector('.prof-tab') };
     });
     assert(v.n === 49, `  2~50레벨 49줄 (${v.n})`);
-    assert(v.got === '2,3,4,5' && v.next === '6', `  받은 줄 ${v.got} · 다음 줄 ${v.next}`);
-    assert(/코인 1,300 · 티켓 3장/.test(v.r5) && /받음/.test(v.r5), `  5레벨 줄 (${v.r5})`);
-    assert(/코인 2,300/.test(v.r10) && /Lv\.30 코인 2,300$/.test(v.r30), `  10·30레벨 줄 — 스킨 없음 (${v.r10} / ${v.r30})`);
+    assert(v.got === '2,3,4,5,6,7,8,9,10' && v.next === '11', `  받은 줄 ${v.got} · 다음 줄 ${v.next}`);
+    // [stated] 티켓은 10레벨마다 — 5레벨은 코인만
+    assert(/Lv\.5 코인 1,300 받음$/.test(v.r5) && !/티켓/.test(v.r5), `  5레벨 줄 — 티켓 없음 (${v.r5})`);
+    assert(/코인 2,300 · 티켓 3장/.test(v.r10) && /받음/.test(v.r10) && /Lv\.30 코인 2,300 · 티켓 3장$/.test(v.r30),
+      `  10·30레벨 줄 — 티켓 3장, 스킨 없음 (${v.r10} / ${v.r30})`);
     assert(!/스킨|아레나/.test(await p.evaluate(() => document.querySelector('.screen.levels').innerText)), '  목록 어디에도 스킨이 없다');
     assert(v.nextSeen, '  다음 줄이 보이게 굴려 둔다');
     assert(!v.prof, '  프로필 창은 닫혔다');

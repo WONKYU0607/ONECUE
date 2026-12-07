@@ -2,8 +2,8 @@
 //
 // 규칙(`src/state/level.js`)과 서버(가짜 저장소로 진짜와 같은 코드)를 같이 본다:
 //  - 경험치: 빠른 매칭 승 30 · 패/무 15 (중간에 나간 사람·봇은 없음), 퀘스트 보상 하나에 20
-//  - 레벨: 1→2 에 100, 한 레벨마다 +20, 최대 50. 닿을 때마다 코인 300, 5·15·…·45 티켓 3 + 1,000,
-//    10·20·30… +2,000 — [stated] **코인과 티켓만**(스킨 없음), 상한 없음
+//  - 레벨: 1→2 에 100, 한 레벨마다 +20. 닿을 때마다 코인 300, 5·15·25… +1,000,
+//    10·20·30… +2,000 + [stated] **티켓 3 (10레벨마다)** — **코인과 티켓만**(스킨 없음), 상한 없음
 //  - 티켓: 시간 충전 5장 그대로, 코인으로 사기·레벨 보상은 10장까지
 //  - 월 출석: n번째 출석이 n번째 칸, 코인만, 광고로 그날 한 번 더(하루 한 번, 티켓 광고 5번과 따로)
 process.env.E2E_FAKE_STORE = '1';
@@ -58,14 +58,15 @@ console.log('레벨 보상 표');
 {
   const bits = lv => { const r = L.levelReward(lv); return `${r.coin}/${r.tk}/${'skin' in r || 'own' in r ? 'S' : '-'}`; };
   assert(bits(2) === '300/0/-' && bits(9) === '300/0/-', '  보통 레벨 코인 300');
-  for (const lv of [5, 15, 25, 35, 45]) assert(bits(lv) === '1300/3/-', `  ${lv}레벨 티켓 3 + 코인 1,300 (${bits(lv)})`);
-  for (const lv of [10, 20, 40]) assert(bits(lv) === '2300/0/-', `  ${lv}레벨 코인 2,300 (${bits(lv)})`);
-  // [stated] 스킨은 안 준다 — 30·50 도 끝자리 0 처럼 코인 2,000
-  for (const lv of [30, 50]) assert(bits(lv) === '2300/0/-', `  ${lv}레벨 코인 2,300 · 스킨 없음 (${bits(lv)})`);
-  // [stated] 50 이후에도 같은 규칙 — 끝자리 5 티켓, 끝자리 0 코인 2,000
-  for (const lv of [55, 65, 105]) assert(bits(lv) === '1300/3/-', `  ${lv}레벨 티켓 3 + 코인 1,300 (${bits(lv)})`);
-  for (const lv of [60, 80, 100, 120]) assert(bits(lv) === '2300/0/-', `  ${lv}레벨 코인 2,300 (${bits(lv)})`);
-  for (const lv of [70, 90, 110, 130]) assert(bits(lv) === '2300/0/-', `  ${lv}레벨 코인 2,300 (${bits(lv)})`);
+  // [stated] **티켓은 10레벨마다** (2026-12-07) — 끝자리 5 는 코인만
+  for (const lv of [5, 15, 25, 35, 45]) assert(bits(lv) === '1300/0/-', `  ${lv}레벨 코인 1,300 · 티켓 없음 (${bits(lv)})`);
+  for (const lv of [10, 20, 40]) assert(bits(lv) === '2300/3/-', `  ${lv}레벨 코인 2,300 + 티켓 3 (${bits(lv)})`);
+  // [stated] 스킨은 안 준다 — 30·50 도 끝자리 0 처럼
+  for (const lv of [30, 50]) assert(bits(lv) === '2300/3/-', `  ${lv}레벨 코인 2,300 + 티켓 3 · 스킨 없음 (${bits(lv)})`);
+  // [stated] 50 이후에도 같은 규칙
+  for (const lv of [55, 65, 105]) assert(bits(lv) === '1300/0/-', `  ${lv}레벨 코인 1,300 (${bits(lv)})`);
+  for (const lv of [60, 80, 100, 120]) assert(bits(lv) === '2300/3/-', `  ${lv}레벨 코인 2,300 + 티켓 3 (${bits(lv)})`);
+  for (const lv of [70, 90, 110, 130]) assert(bits(lv) === '2300/3/-', `  ${lv}레벨 코인 2,300 + 티켓 3 (${bits(lv)})`);
   assert(bits(51) === '300/0/-' && bits(99) === '300/0/-', '  나머지는 코인 300');
   let coin = 0, tk = 0, sk = 0;
   for (let lv = 2; lv <= 50; lv++){ const r = L.levelReward(lv); coin += r.coin; tk += r.tk; sk += r.skin ? 1 : 0; }
@@ -138,19 +139,24 @@ console.log('레벨 보상 — 서버가 자기 경험치로, 한 번만');
   assert(!n0.ok && n0.why === 'none' && n0.lv === 1, '  안 올랐으면 없다');
   S.fakePut(u, { xp: L.xpAt(6) + 5, tk: 4, at: Date.now() });
   const r = await S.claimLevel(u);
-  // 2·3·4·6 레벨 300씩 + 5레벨 1,300 = 2,500, 티켓 3
-  assert(r.ok && r.from === 1 && r.to === 6 && r.coin === 2500 && r.tk === 3 && r.tkGot === 3, `  1→6 한 번에: 코인 ${r.coin} · 티켓 ${r.tkGot}/${r.tk}`);
-  assert(doc(u).coin === 2500 && doc(u).lvGot === 6 && doc(u).tk === 7, `  문서에 들어갔다 (코인 ${doc(u).coin} · 받은 레벨 ${doc(u).lvGot} · 티켓 ${doc(u).tk})`);
-  assert(r.tix && r.tix.tk === 7, '  앱이 맞출 티켓 값을 같이 준다');
+  // 2·3·4·6 레벨 300씩 + 5레벨 1,300 = 2,500, 티켓 없음 (10레벨마다)
+  assert(r.ok && r.from === 1 && r.to === 6 && r.coin === 2500 && r.tk === 0 && r.tkGot === 0, `  1→6 한 번에: 코인 ${r.coin} · 티켓 ${r.tkGot}/${r.tk}`);
+  assert(doc(u).coin === 2500 && doc(u).lvGot === 6 && doc(u).tk === 4, `  문서에 들어갔다 (코인 ${doc(u).coin} · 받은 레벨 ${doc(u).lvGot} · 티켓 ${doc(u).tk})`);
   const r2 = await S.claimLevel(u);
   assert(!r2.ok && r2.why === 'none' && doc(u).coin === 2500, '  두 번 불러도 한 번만');
+  // 7~10: 300 x 4 + 10레벨 2,000 = 3,200, 티켓 3
+  S.fakePut(u, { xp: L.xpAt(10) + 1, tk: 4, at: Date.now() });
+  const r1 = await S.claimLevel(u);
+  assert(r1.ok && r1.from === 6 && r1.to === 10 && r1.coin === 3200 && r1.tk === 3 && r1.tkGot === 3 && doc(u).tk === 7,
+    `  10레벨에 티켓 3 (코인 ${r1.coin} · 티켓 ${r1.tkGot}/${r1.tk} · ${doc(u).tk}장)`);
+  assert(r1.tix && r1.tix.tk === 7, '  앱이 맞출 티켓 값을 같이 준다');
   // 티켓은 10장까지만
-  S.fakePut(u, { xp: L.xpAt(15), tk: 9, at: Date.now() });
+  S.fakePut(u, { xp: L.xpAt(20), tk: 9, at: Date.now() });
   const r3 = await S.claimLevel(u);
-  assert(r3.ok && r3.from === 6 && r3.to === 15 && r3.tk === 3 && r3.tkGot === 1 && doc(u).tk === 10,
+  assert(r3.ok && r3.from === 10 && r3.to === 20 && r3.tk === 3 && r3.tkGot === 1 && doc(u).tk === 10,
     `  9장에서 3장 → 10장까지만 (${r3.tkGot}장 들어감, ${doc(u).tk}장)`);
   // 현금으로 산 것처럼 10장 넘게 들고 있으면 깎지 않고 안 넣는다
-  S.fakePut(u, { xp: L.xpAt(25), tk: 12, at: Date.now() });
+  S.fakePut(u, { xp: L.xpAt(30), tk: 12, at: Date.now() });
   const r4 = await S.claimLevel(u);
   assert(r4.ok && r4.tkGot === 0 && doc(u).tk === 12, `  10장 넘게 들고 있으면 그대로 (${doc(u).tk})`);
 }
