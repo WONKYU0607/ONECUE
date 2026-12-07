@@ -19,7 +19,7 @@ import {
   stepCap,
   teamOf,
   BUFF, BUFF_DEF, MELEE_SPD, PWf, PHf } from './config.js';
-import { FOOT_OFF, faceVec } from './ball.js';
+import { FOOT_OFF, faceVec, TACKLE_COOL } from './ball.js';
 import {
   NOIN,
   checksum,
@@ -471,6 +471,8 @@ export class Server {
 const FOLLOW_RATE = 26;
 export const MAX_PLAYERS = 6;   // 지금 최대 인원 (3대3 / 개인전 6인)
 const SMOOTH_RATE = 90;   // 상대 예측 오차를 녹이는 속도 (클수록 빨리 붙는다)
+// [stated] 태클하는 상대는 화면 따라잡기 상한을 이만큼 푼다 — 태클 시작부터 미끄러짐(26틱) + 이 틱만큼
+const TACKLE_CAPK = 4, TACKLE_CATCH = 18;
 // 내 예측이 틀린 만큼을 녹이는 시간(초) — 몸싸움으로 위치가 바로잡힐 때 (2026-11-23 끌림 수정)
 const SELF_TAU = 0.06;
 // 내 캐릭터 화면 이동 상한 (걷는 속도의 몇 배까지) — 1배면 벌어진 차이가 달리는 동안 안 줄어든다
@@ -1005,7 +1007,14 @@ export class Client {
     const base = capMul * (this.pred.maxStep || stepCap())
                * (this.pred.melee ? MELEE_SPD : 1)
                * (this.pred.fast ? FAST_MUL : 1);
-    const capOf = i => base
+    // [stated] **태클이 닿지도 않았는데 넘어진다** (2026-12-07) — 상대 태클은 달리기보다 빠른데(미끄러짐)
+    // 화면 따라잡기가 달리기 속도로 잘려, 넘어지는 순간 내 화면엔 태클한 사람이 몸 하나~둘(9~19px) 뒤에
+    // 그려져 있었다(편도 60~100ms 재현). 태클 동안과 그 직후 잠깐은 상한을 풀어 바로 붙게 한다
+    const tackling = i => {
+      const q = this.pred.soccer && this.pred.p[i];
+      return !!q && ((q.tkl | 0) > 0 || (q.tklCool | 0) > TACKLE_COOL - TACKLE_CATCH);
+    };
+    const capOf = i => base * (tackling(i) ? TACKLE_CAPK : 1)
       * (((this.pred.spdMul && this.pred.spdMul[i]) || 1))
       * ((this.pred.bf && this.pred.bf[i] && this.pred.bf[i][BUFF.SPD] > 0)
           ? BUFF_DEF[BUFF.SPD].mul : 1);
