@@ -90,7 +90,7 @@ import {
 import {
   stepBall, stepBallInGoal, ballHome, KICKOFF, GOAL, FIELD, PICK_R,
   GOAL_HOLD, GOAL_SEQ, GOAL_TO_WIN, SOCCER_TICKS, TACKLE_TICKS, TACKLE_COOL, FOOT_OFF,
-  TACKLE_SLIDE, faceVec, SOC_STUN, RELEASE_TICKS, TACKLE_HIT, TACKLE_BOX,
+  TACKLE_SLIDE, TACKLE_POSE, faceVec, SOC_STUN, RELEASE_TICKS, TACKLE_HIT, TACKLE_BOX,
   TACKLE_V
 } from './ball.js';
 // [stated] 개인전 등수·승자는 **한 곳에서** 정한다 — 화면·코인·점수·퀘스트가 같은 사람을 1등으로 치게 (2026-10-21)
@@ -1365,7 +1365,7 @@ export function step(s, inp){
         // [stated] **공을 들고 있는 사람만 태클을 못 한다.** 상대가 몰고 있으면 나는 언제든 태클한다
         const hasBall = s.ballOwner != null && s.ballOwner === i;
         if (q.tkl && !hasBall && (p.stun | 0) === 0 && (p.tklCool | 0) === 0 && (p.tkl | 0) === 0){
-          p.tkl = TACKLE_TICKS; p.tklCool = TACKLE_COOL + TACKLE_TICKS;
+          p.tkl = TACKLE_TICKS; p.tklCool = TACKLE_COOL + TACKLE_TICKS; p.tkPose = 0;
           // **시작할 때 방향을 굳힌다** — 미끄러지는 동안 방향이 바뀌면 모션과 어긋난다
           p.tklF = p.face | 0;
         }
@@ -1378,6 +1378,7 @@ export function step(s, inp){
           p.tkl--;
         }
         if (p.tklCool > 0) p.tklCool--;
+        if (p.tkPose > 0) p.tkPose--;
         // 태클 중에는 계속 약하게 밀어낸다. 아니면 버튼 슛. 쓰러졌으면 아무것도 못 한다
         kicks.push(p.stun > 0 ? 0 : (p.tkl > 0 ? 2 : (q.fire ? 1 : 0)));
         // 차징 0~100. 안 실려 오면 꽉 찬 것으로 본다(옛 클라 호환)
@@ -1399,7 +1400,7 @@ export function step(s, inp){
             if (v && (v.stun | 0) === 0) v.stun = SOC_STUN;
             s.ballOwner = -1; s.freeT = RELEASE_TICKS;
             s.noGoal = 1;                          // 태클로 나간 공은 골이 안 된다
-            a.tkl = 0;                             // 걸렸으면 그 자리에서 멈춘다
+            a.tkl = 0; a.tkPose = TACKLE_POSE;     // 걸렸으면 그 자리에서 멈춘다 (자세는 잠깐 남긴다)
             // [stated] **태클한 사람 쪽으로** 튕겨 나온다 (미끄러진 방향의 반대)
             const [tx, ty] = faceVec(a.tklF == null ? a.face : a.tklF);
             const [sx, sy] = sideOut(tx, ty, s.ball.x, s.ball.y);
@@ -1425,7 +1426,7 @@ export function step(s, inp){
           // [stated] **태클이 걸리면 거기서 멈춘다.** 계속 미끄러지면 상대를 지나쳐 버려
           // 공을 내 쪽으로 보내도 **결과적으로 상대 뒤에 남는다**(실측: 상대를 30px 지나침).
           // 실제 축구에서도 부딪히면 거기서 선다
-          a.tkl = 0;
+          a.tkl = 0; a.tkPose = TACKLE_POSE;      // 자세는 잠깐 남긴다 (그림만)
           if (s.ballOwner === j){
             s.ballOwner = -1; s.freeT = RELEASE_TICKS;
             // **태클로 나간 공은 골이 안 된다.** 세기를 올리니 골대 앞에서 태클만 해도
@@ -1532,7 +1533,7 @@ export function kickoff(s, scorer = -1){
     s.p[i].x = clampi(x, FIELD.x0, FIELD.x1 - PWf);
     s.p[i].y = y;
     s.p[i].face = mine ? 0 : 1;
-    s.p[i].stun = 0; s.p[i].tkl = 0; s.p[i].tklCool = 0;
+    s.p[i].stun = 0; s.p[i].tkl = 0; s.p[i].tklCool = 0; s.p[i].tkPose = 0;
   }
   // [stated] **먹힌 쪽이 공을 잡고 시작한다.** 자리만 놓으면 되지 기절시킬 이유는 없다
   if (scorer >= 0){

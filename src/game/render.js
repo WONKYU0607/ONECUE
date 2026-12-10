@@ -272,11 +272,13 @@ export function createRenderer(canvas){
       // [stated] **좌우 태클 모션이 또 같았다.** 옆모습(서기·뛰기)은 왼쪽 그림뿐이라 오른쪽이면
       // 뒤집어 그리는데, **태클은 좌(10)·우(11) 그림이 따로 있는데도 똑같이 뒤집어서** 도로 같아졌다.
       // → 뒤집기는 **왼쪽 그림만 있는 자세**(서기·뛰기)에만 쓴다
-      const mirror = face === 3 && (p.tkl | 0) === 0 && (p.stun | 0) === 0;
+      // [stated] **걸린 뒤에도 태클 자세를 0.2초 보인다** (`tkPose` — 그림만, 2026-12-11)
+      const tk = (p.tkl | 0) > 0 || (p.tkPose | 0) > 0;
+      const mirror = face === 3 && !tk && (p.stun | 0) === 0;
       const fc = (p.stun | 0) > 0 ? SOC_FALL
                // [stated] **좌우로 태클해도 같은 모션이 나갔다** — 옆으로 갈 때 늘 10(좌태클)만 썼다.
                // 보는 방향에 맞춰 좌 10 / 우 11 로 가른다
-               : ((p.tkl | 0) > 0 ? (sideways ? (face === 3 ? 11 : 10) : SOC_TACKLE[face])
+               : (tk ? (sideways ? (face === 3 ? 11 : 10) : SOC_TACKLE[face])
                                   : (sideways ? (run ? 6 : 2) : SOC_STAND[face] + (run ? 4 : 0)));
       // **칸이 아니라 몸 높이(44)를 기준**으로 배율을 잡는다.
       // 칸 기준으로 잡으면 칸을 넓힐 때마다 캐릭터가 같이 작아진다

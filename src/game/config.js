@@ -481,7 +481,7 @@ export const BARE = { on: false };
 // 스틱을 어느 쪽에 둘지 (왼손잡이 설정)
 export const HAND = { left: false };
 
-export const PROTO_VER = 78;   // 축구 골 연출 중 이동 멈춤 · 처음부터 킥오프 자리 (77: 태클 중 스틱 이동 없음, 76: 소켓 로그인 증표·서버 티켓·광고 확인, 75: 축구 밀기)
+export const PROTO_VER = 78;   // 축구 골 연출 중 이동 멈춤 · 처음부터 킥오프 자리 · 태클 걸린 뒤 자세 tkPose (77: 태클 중 스틱 이동 없음, 76: 소켓 로그인 증표·서버 티켓·광고 확인, 75: 축구 밀기)
 // 넷코드 계기판(소켓·프레임·RTT·보냄 등)을 배치 대기 화면에 표시할지.
 // 평소엔 꺼두고, 온라인이 이상할 때만 켜서 원인을 본다
 export const SHOW_NETINFO = false;

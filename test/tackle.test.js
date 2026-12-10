@@ -5,6 +5,13 @@
 //     밖에서도 걸렸다 → 태클 중에는 미끄러짐만
 //  2. 상대 화면의 따라잡기 상한이 **달리기 속도**라, 달리기보다 빠른 태클을 못 따라가
 //     넘어지는 순간 피해자 화면엔 태클한 사람이 몸 하나~둘(9~19px) 뒤에 그려져 있었다 → 태클 동안은 상한을 푼다
+//
+// [stated] 2026-12-11 영상: **내 태클과 상대 태클이 다르게 보인다**
+//  - 내 화면에서 **상대 태클은 4배로 3~4프레임 튀었다**(위 2번에서 푼 상한 4배 + 상대 태클을 늦게 앎), 내 태클은 1.7배
+//  → 상대 태클 상한 = 내 캐릭터 상한(2배). 태클 자체(속도·거리)는 그대로 — [stated] "태클은 그대로 놔두고 속도 다른 것만"
+//    (미끄러짐을 달리기 속도로 낮추는 안은 뒤에서 쫓는 태클이 절대 안 걸려 버림)
+//    대신 넘어지는 순간 간격이 최대 5.1px(4배 때 3.6px)
+//  + 걸리면 그 자리에서 멈춰 붙어서 태클하면 자세가 거의 안 보였다 → 걸린 뒤 0.2초 자세를 남긴다(그림만)
 import { assert } from './harness.js';
 import { fileURLToPath } from 'url';
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
@@ -94,10 +101,72 @@ function victimView(L, press){
   }
   return seen;
 }
-// 편도 150ms(먼 서버)는 태클 모션이 끝난 뒤에야 넘어짐이 보여, 직후 잠깐 상한을 더 풀어 둔 것이 붙게 한다
-for (const [L, max] of [[60, 2], [100, 2], [150, 4]]){
-  const g = victimView(L, 12);
-  assert(g != null && g <= max, `  편도 ${L}ms — 넘어지는 순간 화면 간격 ${g == null ? '안 걸림' : g.toFixed(1) + 'px'} (예전 9~19px)`);
+// 상한 2배(2026-12-11): 실측 12px 에서 누름 -3.4/-0.8/4.3/4.8px · 6px 에서 누름 2.1/5.1/3.7/0.5px (편도 30/60/100/150ms).
+// 상한 1배(12-07 이전)면 9~19px
+for (const [L, m12, m6] of [[30, 1, 3], [60, 1, 6], [100, 5, 4.5], [150, 5.5, 1.5]]){
+  const g = victimView(L, 12), h = victimView(L, 6);
+  assert(g != null && g <= m12 && h != null && h <= m6, `  편도 ${L}ms — 넘어지는 순간 화면 간격 ${g == null ? '안 걸림' : g.toFixed(1) + 'px'} · 붙어서 ${h == null ? '안 걸림' : h.toFixed(1) + 'px'} (예전 9~19px)`);
+}
+
+console.log('내 화면 — 내 태클과 상대 태클이 같은 속도로 보인다 (서버 + 앱 2개)');
+function slideOnMyScreen(L, who){
+  let now = 0; const q = [];
+  setClock({ now: () => now, delay: (fn, d) => q.push([now + d, fn]) });
+  const cs = [];
+  const srv = new Server({ clientSend(){}, close(){}, serverSend(m, pid){
+    for (const i of (pid === undefined ? cs.map((_, k) => k) : [pid])) q.push([now + L, () => cs[i] && cs[i].onMsg(JSON.parse(JSON.stringify(m)))]);
+  } }, 2, false, false, true);
+  Object.assign(SELF, { n: 2, melee: false, ffa: false, soccer: true });
+  for (let i = 0; i < 2; i++) cs.push(new Client({ clientSend(m){ q.push([now + L, () => srv.onMsg({ ...m, pid: i })]); }, serverSend(){}, close(){} }, [i]));
+  for (const c of cs) c.onMsg({ t: 's', tick: srv.s.tick, st: cloneState(srv.s) });
+  let stage = 0, at = -1; const xs = [];
+  for (let f = 0; f < 60 * 30; f++){
+    for (let i = 0; i < 2; i++){
+      SELF.slot = i; const c = cs[i]; c.ping(now);
+      const si = c.slotIn(i); si.ready = 1; si.go = 1;
+      if (stage === 2 && i === who){ c.input(i, 3, 0, 0); if (f === at + 70) c.tackle(i); }   // 옆으로 달리다 태클
+      c.sendInputs(now);
+    }
+    srv.update(now);
+    if (stage === 0 && srv.s.phase === PH_PLAY && srv.s.tick > 20){
+      const s = srv.s; s.ballOwner = -1; s.ball.x = 150 * FP; s.ball.y = 100 * FP; s.ball.vx = 0; s.ball.vy = 0;
+      put(s.p[0], 40, 200); s.p[0].face = 3; put(s.p[1], 40, 140); s.p[1].face = 3;
+      for (const c of cs) c.onMsg({ t: 's', tick: s.tick, st: cloneState(s) });
+      stage = 1; at = f;
+    }
+    if (stage === 1 && f > at + 40) stage = 2;
+    now += 1000 / 60;
+    q.sort((x, y) => x[0] - y[0]);
+    while (q.length && q[0][0] <= now) q.shift()[1]();
+    for (let i = 0; i < 2; i++){ SELF.slot = i; const c = cs[i]; c.applyFrames(); c.predict(); c.updateRender(c.alpha(now), 1 / 60); }
+    if (stage === 2 && f >= at + 60 && f < at + 150 && cs[0].rx) xs.push(cs[0].rx[who] / FP);     // 늘 내(0번) 화면
+  }
+  const st = xs.slice(1).map((v, k) => v - xs[k]);
+  const run = st.slice(0, 8).reduce((a, b) => a + b, 0) / 8;
+  return Math.max(...st) / run;
+}
+for (const L of [30, 60, 100]){
+  const mine = slideOnMyScreen(L, 0), foe = slideOnMyScreen(L, 1);
+  // 상대 태클은 늦게 알아 따라잡아야 해서 내 태클보다 조금 빠를 수밖에 없다 — 2배(내 캐릭터 상한)까지
+  assert(mine <= 2.05 && foe <= 2.05 && foe <= mine * 1.3, `  편도 ${L}ms — 최고 속도 내 태클 ${mine.toFixed(2)}배 · 상대 태클 ${foe.toFixed(2)}배 (예전 1.7배 · 4.0배)`);
+}
+
+console.log('걸린 뒤에도 태클 자세가 0.2초 남는다 (그림만 — 이동·판정은 그대로)');
+{
+  const s = field(); put(s.p[1], 88, 150); put(s.p[0], 88, 150 + C.PHf / FP + 1); s.p[0].face = 0;
+  let hitAt = -1;
+  const pose = [];
+  for (let t = 0; t < 30; t++){
+    step(s, [{ ...NOIN, tkl: t === 0 ? 1 : 0 }, NOIN]);
+    if (hitAt < 0 && s.p[1].stun > 0) hitAt = t;
+    if (hitAt >= 0) pose.push(((s.p[0].tkl | 0) > 0 || (s.p[0].tkPose | 0) > 0) ? 1 : 0);
+  }
+  const n = pose.indexOf(0);
+  assert(hitAt >= 0 && s.p[0].tkl === 0, `  붙어서 태클 → ${hitAt}틱에 걸리고 미끄러짐은 그 자리에서 멈춘다`);
+  assert(n >= B.TACKLE_POSE && n <= B.TACKLE_POSE + 1, `  걸린 뒤 자세 ${n}틱 (0.2초 = ${B.TACKLE_POSE}틱, 예전 0~1틱)`);
+  const k = field(); put(k.p[0], 88, 200); k.p[0].tkPose = 5;
+  const y0 = k.p[0].y; step(k, [{ ...NOIN, dy: RUN }, NOIN]);
+  assert(k.p[0].y < y0, '  자세가 남은 동안에도 스틱으로 움직인다 (판정·이동은 그대로)');
 }
 
 console.log('tackle.test.js 통과');
