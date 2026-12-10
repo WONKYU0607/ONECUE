@@ -92,7 +92,16 @@ try {
     await goBack();
     await click('.rank-card');                   await check('순위');     await goBack();
     await click('.prof-btn'); await wait(500);
-    await click('.prof-link');                   await check('친구');     await goBack();
+    await click('.prof-link');                   await check('친구');
+    // [stated] 친구 화면은 프로필 창에서 들어간다 → **뒤로가기(하단·‹) = 프로필 창** (2026-12-10 — 예전엔 홈으로 통째로 나갔다)
+    const profUp = () => p.evaluate(() => !!document.querySelector('.screen.home') && !!document.querySelector('.prof-tab'));
+    await p.evaluate(() => history.back()); await wait(700);
+    assert(await profUp(), `  [${w}·${lang}] 친구에서 하단 뒤로가기 → 홈 위에 프로필 창`);
+    await click('.prof-link'); await wait(700);
+    await click('.screen.list .icon-btn'); await wait(700);
+    assert(await profUp(), `  [${w}·${lang}] 친구에서 왼쪽 위 ‹ → 홈 위에 프로필 창`);
+    await p.evaluate(() => history.back()); await wait(600);
+    assert(!(await p.$('.prof-tab')), `  [${w}·${lang}] 프로필 창에서 뒤로가기 → 닫힘`);
     await click('.hb-friend'); await wait(400);
     await click('.hb-friend .fr-btn');
     await p.waitForSelector('.screen.room', { timeout: 15000 }).catch(() => {});

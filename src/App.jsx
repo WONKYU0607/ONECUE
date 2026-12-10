@@ -190,7 +190,7 @@ export default function App(){
     setAgainWait(false); setAgainAsk(null);
     setSession(null); setResult(null); setScreen('home');
   }, []);
-  // [stated] **레벨 화면은 프로필 창에서 들어간다 → 뒤로가기(왼쪽 위 ‹·하단 뒤로가기) = 프로필 창** (2026-12-10).
+  // [stated] **레벨·친구 화면은 프로필 창에서 들어간다 → 뒤로가기(왼쪽 위 ‹·하단 뒤로가기) = 프로필 창** (2026-12-10).
   // 예전엔 홈으로 통째로 나가 버렸다
   const backToProfile = useCallback(() => { reopenProfile(); goHome(); }, [goHome]);
   // [stated] 찾는 도중 **홈을 떠나면**(상점·AI 등) 찾기도 끝낸다. 찾는 컴포넌트가 사라지며 연결을 끊는다
@@ -280,11 +280,11 @@ export default function App(){
       // 빠른 대전이면 3판마다 전면 광고 뒤에 (`leaveResult` 가 빠른 대전인지 본다 — 친구방은 바로 넘어간다)
       if (screen === 'result'){ leaveResultRef.current(getRoom() && backToRoomRef.current ? backToRoomRef.current : goHome); return true; }
       // [stated] 출석·레벨 보상 화면도 (2026-12-06) — 목록에 없으면 뒤로가기가 아무 일도 안 한다
-      if (screen === 'result' || screen === 'ranks' || screen === 'friends'
+      if (screen === 'result' || screen === 'ranks'
           || screen === 'shop' || screen === 'costume' || screen === 'quests' || screen === 'mail'){
         goHome(); return true;
       }
-      if (screen === 'levels'){ backToProfile(); return true; }
+      if (screen === 'levels' || screen === 'friends'){ backToProfile(); return true; }
       // [stated] 홈에서도 **종료 확인 창**이 떠야 한다.
       // 예전엔 "한 번 더 누르면 종료" 안내만 띄워서, 창을 기대한 사용자에게는
       // 아무 일도 안 일어난 것처럼 보였다
@@ -557,7 +557,7 @@ export default function App(){
                                      onShop={() => setScreen('shop')}
                                      onCostume={() => setScreen('costume')} />}
       {screen === 'ranks'    && <RankBoard kind={rankKind} onBack={goHome} />}
-      {screen === 'friends'  && <Friends onBack={goHome} />}
+      {screen === 'friends'  && <Friends onBack={backToProfile} />}
       {screen === 'quests'   && <Quests onBack={qSearch ? () => setScreen('home') : goHome} search={qSearch ? search : null} />}
       {screen === 'mail'     && <Mailbox onBack={goHome} />}
       {screen === 'levels'   && <Levels onBack={backToProfile} />}

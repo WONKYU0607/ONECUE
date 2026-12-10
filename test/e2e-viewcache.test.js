@@ -131,7 +131,11 @@ const hintOf = tx => tx.split('\n').find(l => l.includes('서버')) || '없음';
 const mailRows = p => p.evaluate(() => document.querySelectorAll('.mailbox .q-row').length);
 const coinTag = p => p.evaluate(() => (document.querySelector('.coin-tag') || {}).innerText || '');
 const go = async (p, sel, screen) => { await p.click(sel); await p.waitForSelector(screen, { timeout: 10000 }); await wait(300); };
-const home = async p => { await p.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate'))); await p.waitForSelector('.screen.home', { timeout: 10000 }); await wait(300); };
+const home = async p => {
+  await p.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate'))); await p.waitForSelector('.screen.home', { timeout: 10000 }); await wait(300);
+  // 친구 화면에서 뒤로가기는 프로필 창으로 돌아간다(2026-12-10) — 창이 떠 있으면 한 번 더 닫는다
+  if (await p.$('.prof-tab')){ await p.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate'))); await wait(400); }
+};
 const until = async (fn, ms) => { const end = Date.now() + ms; let v; while (Date.now() < end){ v = await fn(); if (v) return v; await wait(250); } return v; };
 const OFF = '연결하지 못했어요', WAKING = '서버에 접속 중이에요', CACHED = '받은 내용이에요', AGAIN = '잠시 후 다시 눌러 주세요';
 const AUTO = '연결되면 바로 처리돼요', FAIL = '받지 못했습니다', NETWAIT = '인터넷에 연결되면 바로 처리돼요';

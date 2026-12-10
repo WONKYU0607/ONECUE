@@ -11,7 +11,7 @@ import { levelNow, onLevel } from '../state/levelclient.js';
 import { playMusic, stopMusic, unlockAudio } from '../game/audio.js';
 import { t } from '../i18n/index.js';
 
-// [stated] **레벨 화면에서 뒤로가기 = 프로필 창으로** (2026-12-10) — 프로필 창에서 들어갔는데
+// [stated] **레벨·친구 화면에서 뒤로가기 = 프로필 창으로** (2026-12-10) — 프로필 창에서 들어갔는데
 // 홈으로 통째로 나가 버렸다. 다음에 홈이 그려질 때 프로필 창을 연 채로 시작하게 표시해 둔다
 let profAgain = false;
 export function reopenProfile(){ profAgain = true; }
