@@ -11,13 +11,19 @@ import { levelNow, onLevel } from '../state/levelclient.js';
 import { playMusic, stopMusic, unlockAudio } from '../game/audio.js';
 import { t } from '../i18n/index.js';
 
+// [stated] **레벨 화면에서 뒤로가기 = 프로필 창으로** (2026-12-10) — 프로필 창에서 들어갔는데
+// 홈으로 통째로 나가 버렸다. 다음에 홈이 그려질 때 프로필 창을 연 채로 시작하게 표시해 둔다
+let profAgain = false;
+export function reopenProfile(){ profAgain = true; }
+
 // 화면 맨 윗줄 한 줄.
 //   [캐릭터 이름] [총격전 트로피 점수] [칼전 트로피 점수] [티켓 | 타이머]
 // **틀 안쪽 폭을 그대로 쓴다.** 예전엔 기둥 사이를 21%~78%로 박아 절반만 써서
 // 두 줄로 나눠야 했는데, 실측하니 기둥 사이는 화면의 8%~92%였다
 export default function PlayerBar({ onSettings, onFriends, onLevels }){
   const [, tick] = useState(0);
-  const [prof, setProf] = useState(false);
+  const [prof, setProf] = useState(() => profAgain);
+  useEffect(() => { profAgain = false; }, []);              // 한 번만 (다음 홈부터는 닫힌 채로)
   useEffect(() => {
     const iv = setInterval(() => tick(v => v + 1), 1000);   // 충전 시간 갱신
     return () => clearInterval(iv);

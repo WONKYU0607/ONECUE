@@ -169,8 +169,26 @@ try {
     assert(v.nextSeen, '  다음 줄이 보이게 굴려 둔다');
     assert(!v.prof, '  프로필 창은 닫혔다');
     await shot('levels-ko');
+    // [stated] 레벨 화면은 프로필 창에서 들어간다 → **뒤로가기 = 프로필 창** (2026-12-10 — 예전엔 홈으로 통째로 나갔다)
+    const at = () => p.evaluate(() => ({ home: !!document.querySelector('.screen.home'), prof: !!document.querySelector('.prof-tab'),
+      lv: !!document.querySelector('.screen.levels') }));
     await back();
-    assert(await p.evaluate(() => !!document.querySelector('.screen.home')), '  하단 뒤로가기로 홈');
+    let a = await at();
+    assert(a.home && a.prof && !a.lv, `  하단 뒤로가기 → 홈 위에 프로필 창 (${JSON.stringify(a)})`);
+    await p.click('.prof-lv'); await p.waitForSelector('.screen.levels', { timeout: 5000 }); await wait(300);
+    await p.click('.screen.levels .icon-btn'); await wait(400);
+    a = await at();
+    assert(a.home && a.prof && !a.lv, `  왼쪽 위 ‹ → 홈 위에 프로필 창 (${JSON.stringify(a)})`);
+    // 프로필 창을 닫고 다른 화면에 갔다 오면 프로필 창이 다시 열리지 않는다 (한 번만)
+    await back();
+    a = await at();
+    assert(a.home && !a.prof, `  프로필 창에서 뒤로가기 → 닫힘 (${JSON.stringify(a)})`);
+    await p.click('.home-row .cost-entry:not(.ic)').catch(() => {});
+    await wait(500);
+    const went = await p.evaluate(() => !document.querySelector('.screen.home'));
+    if (went){ await back(); }
+    a = await at();
+    assert(went && a.home && !a.prof, `  다른 화면에서 홈으로 돌아오면 프로필 창은 닫힌 채 (${went} ${JSON.stringify(a)})`);
   }
 
   console.log('출석 — 빨간 점, 출석 창, 도장 찍히는 연출, 코인, 광고로 한 번 더');

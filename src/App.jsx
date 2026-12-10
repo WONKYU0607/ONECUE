@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Splash from './ui/screens/Splash.jsx';
 import Home from './ui/screens/Home.jsx';
+import { reopenProfile } from './ui/PlayerBar.jsx';
 import RankBoard from './ui/screens/RankBoard.jsx';
 import Login from './ui/screens/Login.jsx';
 import Friends from './ui/screens/Friends.jsx';
@@ -189,6 +190,9 @@ export default function App(){
     setAgainWait(false); setAgainAsk(null);
     setSession(null); setResult(null); setScreen('home');
   }, []);
+  // [stated] **레벨 화면은 프로필 창에서 들어간다 → 뒤로가기(왼쪽 위 ‹·하단 뒤로가기) = 프로필 창** (2026-12-10).
+  // 예전엔 홈으로 통째로 나가 버렸다
+  const backToProfile = useCallback(() => { reopenProfile(); goHome(); }, [goHome]);
   // [stated] 찾는 도중 **홈을 떠나면**(상점·AI 등) 찾기도 끝낸다. 찾는 컴포넌트가 사라지며 연결을 끊는다
   // [stated] **빠른 매칭을 찾는 중에도 퀘스트는 들어가서 받을 수 있다** (2026-11-23) — 퀘스트 화면에서는 계속 찾는다
   const qSearch = !!search && session?.mode === 'queue';
@@ -277,10 +281,10 @@ export default function App(){
       if (screen === 'result'){ leaveResultRef.current(getRoom() && backToRoomRef.current ? backToRoomRef.current : goHome); return true; }
       // [stated] 출석·레벨 보상 화면도 (2026-12-06) — 목록에 없으면 뒤로가기가 아무 일도 안 한다
       if (screen === 'result' || screen === 'ranks' || screen === 'friends'
-          || screen === 'shop' || screen === 'costume' || screen === 'quests' || screen === 'mail'
-          || screen === 'levels'){
+          || screen === 'shop' || screen === 'costume' || screen === 'quests' || screen === 'mail'){
         goHome(); return true;
       }
+      if (screen === 'levels'){ backToProfile(); return true; }
       // [stated] 홈에서도 **종료 확인 창**이 떠야 한다.
       // 예전엔 "한 번 더 누르면 종료" 안내만 띄워서, 창을 기대한 사용자에게는
       // 아무 일도 안 일어난 것처럼 보였다
@@ -295,7 +299,7 @@ export default function App(){
       if (r === true){ try { sfx.tap?.(); } catch { /* 소리가 안 나도 뒤로가기는 된다 */ } }
       return true;
     });
-  }, [screen, showSettings, askQuit, askExit, askRoom, kickedNote, askTuto, goHome, search, cancelSearch, qSearch]);
+  }, [screen, showSettings, askQuit, askExit, askRoom, kickedNote, askTuto, goHome, backToProfile, search, cancelSearch, qSearch]);
 
   // [stated] 출석 창 자동으로 띄우기 — 홈에서, 아무것도 안 떠 있을 때, 오늘 출석 전이면 하루 한 번
   useEffect(() => {
@@ -556,7 +560,7 @@ export default function App(){
       {screen === 'friends'  && <Friends onBack={goHome} />}
       {screen === 'quests'   && <Quests onBack={qSearch ? () => setScreen('home') : goHome} search={qSearch ? search : null} />}
       {screen === 'mail'     && <Mailbox onBack={goHome} />}
-      {screen === 'levels'   && <Levels onBack={goHome} />}
+      {screen === 'levels'   && <Levels onBack={backToProfile} />}
       {screen === 'shop'     && <Shop onBack={goHome} />}
       {screen === 'costume'  && <Costume onBack={goHome} />}
       {/* [stated] **빠른 매칭과 방은 길이 다르다.** 한 화면에서 갈래를 나누다 계속 샜다 */}
