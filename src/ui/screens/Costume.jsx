@@ -6,10 +6,9 @@
 //
 // 장착도 지금은 **내 화면에서만** 바뀐다(`tryskin` 이 그리기 단계만 건드린다).
 // 상대에게도 보이려면 `s.skin` 을 서버가 채워야 하고, 그건 소유 배선과 같이 붙인다.
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { setInnerBack, releaseInnerBack } from '../../state/back.js';
 // 이 화면 안에는 접을 단계가 없다 — 하단 뒤로가기는 App 이 홈으로 보낸다
-const NO_INNER = () => false;
 import { getColor, setColor, setAv } from '../../state/profile.js';
 import ProfAvatar, { shownAv, avUsable } from '../ProfAvatar.jsx';
 import { tryOf, setTry, ownsSkin } from '../../state/tryskin.js';
@@ -71,9 +70,20 @@ export default function Costume({ onBack }){
   const achS = achNow().s;
   const gotN = ACH.filter(a => achDone(achS, a)).length;
 
-  setInnerBack(NO_INNER);
+  // [stated] **칭호 칸에서 뒤로 = 코스튬 칸으로** (2026-12-10) — 상점(추천이 아닌 칸에서 뒤로 = 추천)과 같다.
+  // 칸을 새로 넣으면서 빠뜨려 칭호 칸에서 뒤로가기를 누르면 홈으로 통째로 나갔다. 왼쪽 위 뒤로와 하단 뒤로가기가 같게 간다
+  const tabNow = useRef(tab);
+  tabNow.current = tab;
+  const toCos = useRef(null);
+  if (!toCos.current) toCos.current = () => {
+    if (tabNow.current === 'cos') return false;
+    setTab('cos');
+    return true;
+  };
+  setInnerBack(toCos.current);
   // **내가 건 것일 때만** 푼다 — 그냥 null 로 지우면 먼저 그려진 홈의 것까지 지워진다 (`back.js`)
-  useEffect(() => () => releaseInnerBack(NO_INNER), []);
+  useEffect(() => () => releaseInnerBack(toCos.current), []);
+  const headBack = () => { if (!toCos.current()) onBack(); };
 
   const label = { gun: t('shop.sub.gun'), melee: t('shop.sub.melee'), soccer: t('shop.sub.soccer') };
 
@@ -81,7 +91,7 @@ export default function Costume({ onBack }){
     <div className="screen list cost">
       {/* [stated] **뒤로가기는 늘 왼쪽 위** */}
       <div className="shop-head">
-        <button className="shop-btn" onClick={onBack}>{t('common.back')}</button>
+        <button className="shop-btn" onClick={headBack}>{t('common.back')}</button>
       </div>
       <div className="shop-chips cost-tabs">
         <button className={'shop-chip' + (tab === 'cos' ? ' on' : '')} onClick={() => setTab('cos')}>{t('cost.tab.cos')}</button>

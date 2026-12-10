@@ -123,7 +123,19 @@ try {
     await openTitles();
     const v2 = await listOf();
     assert(v2.cur === '개근생' && v2.rows[0].on, '  다시 켜도 그대로');
+    // [stated] 칭호 칸에서 뒤로 = 코스튬 칸 (2026-12-10 — 상점의 '추천이 아닌 칸에서 뒤로 = 추천' 과 같다). 한 번 더 = 홈
+    const where = () => p.evaluate(() => ({ cost: !!document.querySelector('.screen.cost'), ttl: !!document.querySelector('.ttl'),
+      cos: !!document.querySelector('.cost-sec'), home: !!document.querySelector('.screen.home') }));
     await back();
+    let w = await where();
+    assert(w.cost && !w.ttl && w.cos, `  칭호 칸에서 하단 뒤로가기 → 코스튬 칸 (${JSON.stringify(w)})`);
+    await p.click('.cost-ttab'); await p.waitForSelector('.ttl-row', { timeout: 5000 });
+    await p.click('.shop-head .shop-btn'); await wait(400);
+    w = await where();
+    assert(w.cost && !w.ttl && w.cos, `  칭호 칸에서 왼쪽 위 뒤로 → 코스튬 칸 (${JSON.stringify(w)})`);
+    await back();
+    w = await where();
+    assert(w.home && !w.cost, `  코스튬 칸에서 뒤로가기 → 홈 (${JSON.stringify(w)})`);
     // [stated] 프로필 창 이름 밑에 칭호 (위쪽 바는 자리가 없어 여기로)
     await p.waitForSelector('.screen.home', { timeout: 8000 }); await wait(400);
     await p.click('.prof-btn'); await p.waitForSelector('.prof-tab .prof-nick', { timeout: 5000 }); await wait(300);
@@ -191,8 +203,8 @@ try {
     for (let i = 0; i < 20 && (d = await docNow()).title !== ''; i++) await wait(200);
     const v2 = await listOf();
     assert(d.title === '' && v2.cur === '칭호 없음' && !v2.rows.some(r => r.on), `  [해제] (${JSON.stringify(d.title)} · ${v2.cur})`);
-    // 벗으면 프로필 창에서도 없다 (줄 자체가 없다)
-    await back(); await p.waitForSelector('.screen.home', { timeout: 8000 }); await wait(300);
+    // 벗으면 프로필 창에서도 없다 (줄 자체가 없다) — 칭호 칸 → 코스튬 칸 → 홈
+    await back(); await back(); await p.waitForSelector('.screen.home', { timeout: 8000 }); await wait(300);
     await p.click('.prof-btn'); await p.waitForSelector('.prof-tab .prof-nick', { timeout: 5000 }); await wait(300);
     assert(await p.evaluate(() => !document.querySelector('.prof-tab .prof-title')), '  벗으면 프로필 창에도 칭호 줄이 없다');
     await back();
