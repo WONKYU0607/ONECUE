@@ -317,6 +317,7 @@ export function createGame(canvas, opts = {}){
   // 매 슛마다 나는 연출이라 크면 금방 피로해진다
   let lastKickFx = 0;
   let overSfx = false;      // 끝 소리를 한 번만 내기 위한 표시
+  let confGoal = null;      // 지난 프레임의 **확정본** 점수 (골 소리용)
   function reactTo(st, dt){
     const cur = snapshot(st);
     if (!prev){ prev = cur; return; }
@@ -373,8 +374,13 @@ export function createGame(canvas, opts = {}){
     // ── 축구 소리 ──────────────────────────────────────────────
     if (st.soccer){
       // 골 — 점수가 오른 순간. [stated] 휘슬도 같이 분다
-      for (let t = 0; t < cur.score.length; t++){
-        if (cur.score[t] > prev.score[t]){ sfx.goal?.(); sfx.whistle?.(); break; }
+      // [stated] **골 판정이 애매하면 골 소리가 났다가 경기가 그냥 이어졌다** (2026-12-11) — 소리를 **예측**으로
+      // 냈다. 예측은 상대 입력을 짐작해 굴리므로 골대 앞에서 상대가 막으면 '골' 로 봤다가 서버 답을 받고 되돌린다.
+      // 끝 소리(승리·패배)와 같은 기준 — **확정본 점수가 오를 때만** 낸다 (늦어도 왕복 지연만큼)
+      const cs = client.s && Array.isArray(client.s.score) ? client.s.score : null;
+      if (cs){
+        if (confGoal && cs.some((v, t) => (v | 0) > (confGoal[t] | 0))){ sfx.goal?.(); sfx.whistle?.(); }
+        confGoal = cs.slice();
       }
       // 태클이 먹힌 순간 (누군가 새로 쓰러졌다)
       for (let i = 0; i < n; i++){

@@ -247,6 +247,7 @@ export function createRenderer(canvas){
     return viewCache;
   }
   let noBlink = false;   // 튜토리얼 투척 설명으로 판이 멈춘 동안 — 깜빡임을 끈다 (아래 그리기에서 정한다)
+  let confScore = null;  // 이번 프레임의 **확정본** 점수 (점수판은 예측이 아니라 이걸 그린다 — `draw` 에서 정한다)
   function drawPlayer(p, i, xOverride, yOverride, blind = 0, tick = 0, colorOf = null, off = false, skin = 0){
     if (p.hp <= 0) return;                       // 쓰러지면 아레나에서 사라진다
     if (p.invul > 0 && !noBlink && (p.invul >> 2) % 2 === 0) return;
@@ -592,7 +593,8 @@ export function createRenderer(canvas){
       // [stated] 한 줄로: **닉네임은 양 끝**, 점수는 **타이머에서 각각 100디바이스px** 떨어진 곳.
       // 가운데로 몰려 있으면 보기 안 좋다
       const myT = teamOf(SELF.slot, s.p.length);
-      const sc = s.score || [0, 0];
+      // [stated] 점수는 **확정본**으로 (2026-12-11) — 예측으로 그리면 애매한 골에서 숫자가 올랐다가 되돌아간다
+      const sc = confScore || s.score || [0, 0];
       const secs = Math.max(0, Math.ceil((s.clock || 0) / 60));
       const nm = Array.isArray(s.nick) ? s.nick : [];
       const firstOf = team => {
@@ -696,7 +698,7 @@ export function createRenderer(canvas){
         px(0, 0, W, H, 'rgba(6,10,18,0.55)');
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         const myT = teamOf(SELF.slot, s.p.length);
-        const sc = s.score || [0, 0];
+        const sc = confScore || s.score || [0, 0];
         if (showText){
           ctx.fillStyle = s.goalBy === myT ? '#ffe07a' : '#ff9a8f';
           ctx.font = '900 ' + Math.round(30 * RS) + 'px ' + GF;
@@ -1210,6 +1212,7 @@ export function createRenderer(canvas){
   }
 
   function draw(s, dbg, a, cl, stick, drag, left, ok, extra = {}){
+    confScore = cl && cl.s && Array.isArray(cl.s.score) ? cl.s.score : null;
     // **모드를 하나라도 빠뜨리면 배경이 딴 모드로 나온다.** melee 를 빠뜨려 한 번,
     // **soccer 를 빠뜨려 또 한 번** 겪었다 — 시뮬은 축구인데 매 프레임 여기서
     // 총격전 아레나로 되돌려놔서 화면만 총격전이었다.

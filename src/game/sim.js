@@ -214,7 +214,7 @@ export function newState(n = 2, melee = false, ffa = false, soccer = false){
       face: bottom ? 0 : 1        // 0=위 1=아래 2=왼 3=오른. 아래에서 시작하면 위를 본다
     });
   }
-  return {
+  const st = {
     tick: 0,
     n,                          // 플레이어 수 (2 또는 4)
     melee,                      // 칼전이면 true. 총알·아이템 없이 칼로만 싸운다
@@ -293,6 +293,12 @@ export function newState(n = 2, melee = false, ffa = false, soccer = false){
     coolT:   coolTicks(),
     over: false, winner: 0
   };
+  // [stated] **축구: 시작할 때 캐릭터가 잠깐 빨랐다가 느려진다** (2026-12-11) — 준비·카운트다운 동안은
+  // 기본 자리(총격전 자리)에 서 있다가 경기가 시작하는 틱에 킥오프 자리로 **22px 순간이동**했고,
+  // 화면은 그걸 따라잡느라 0.5초 동안 달리기의 2배로 미끄러져 갔다(상대는 끊기며 튀었다).
+  // → 처음부터 킥오프 자리에 세운다. 시작 틱의 킥오프는 같은 자리라 아무것도 안 움직인다
+  if (soccer) kickoff(st, -1);
+  return st;
 }
 
 export const LAG_HIST = 40;             // 지연 보상용 위치 기록 길이 (틱)
@@ -884,6 +890,9 @@ export function step(s, inp){
       // **축구도 방향이 필요하다.** `s.melee` 만 보고 있어서 축구에서는 face 가
       // 팀 기본값(위/아래)에 굳어 **좌우 모션이 영영 안 나왔다**
       if (s.soccer && (p.stun | 0) > 0){ dx = 0; dy = 0; }   // 쓰러진 동안은 못 움직인다
+      // [stated] **골 넣은 뒤에 움직인다** (2026-12-11) — 골 연출(공 머무름 2초 · GOAL! 2초 · 점수 2초) 동안
+      // 시계·공·태클은 멈췄는데 **이동만 안 막혀** 둘 다 걸어 다녔다. 연출 동안은 아무도 못 움직인다
+      if (s.soccer && (s.goalT | 0) > 0){ dx = 0; dy = 0; }
       // [stated] **태클이 너무 빠르다** (2026-12-07) — 미끄러지는 동안 스틱 이동이 **그 위에 더해져**
       // 달리기의 2.4배로 튀어 나갔고(첫 5틱), 그만큼 멀리서도 걸렸다(몸 사이 30px — 몸 폭 9px 의 세 배).
       // 태클 중에는 미끄러짐만 — 스틱으로는 안 움직인다
