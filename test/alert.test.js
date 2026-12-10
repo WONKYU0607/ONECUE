@@ -17,13 +17,19 @@ const { WebSocket } = wsPkg;
 // ── 가짜 디스코드 ──
 const DP = 9431;
 const got = [];
-let tooMany = 0, hits = 0;
+let tooMany = 0, hits = 0, mode = '';
 const disc = http.createServer((req, res) => {
   let b = '';
   req.on('data', c => { b += c; });
   req.on('end', () => {
     hits++;
     if (req.url !== '/api/webhooks/1/tok123'){ res.writeHead(404); res.end(); return; }
+    // 못 보내는 경우들 — 로그에 이유가 남는지 본다
+    if (mode === 'cf'){ res.writeHead(429, { 'Content-Type': 'text/html', Server: 'cloudflare' });
+      res.end('<html><head><title>Access denied | discord.com used Cloudflare to restrict access</title></head><body>error code: 1015</body></html>'); return; }
+    if (mode === 'gone'){ res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end('{"message":"Unknown Webhook /api/webhooks/1/tok123","code":10015}'); return; }
+    if (mode === 'cut'){ req.socket.destroy(); return; }
     if (tooMany > 0){ tooMany--; res.writeHead(429, { 'Content-Type': 'application/json' }); res.end('{"retry_after":0.3}'); return; }
     try { got.push(JSON.parse(b)); } catch { got.push({ bad: b }); }
     res.writeHead(204); res.end();
@@ -81,6 +87,29 @@ console.log('디스코드가 "잠깐 기다려(429)" 하면 기다렸다가 다�
   A.alert('info', 't429', '기다렸다 보냄');
   const m = await waitFor(/기다렸다 보냄/, 6000);
   assert(m && hits - h0 === 2, `  두 번째에 들어감 (요청 ${hits - h0}번)`);
+}
+
+console.log('못 보내면 이유를 로그에 남긴다 (주소·열쇠는 안 남긴다)');
+{
+  // 서버 로그를 가로챈다
+  const logs = [], log0 = console.log;
+  console.log = (...a) => { logs.push(a.join(' ')); };
+  const failLine = async (t, ms) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms){ const l = logs.find(x => x.includes('못 보냄') && x.includes(t)); if (l) return l; await sleep(50); }
+    return null;
+  };
+  let l1, l2, l3;
+  try {
+    mode = 'gone'; A.alert('info', 'fgone', '지워진 웹후크'); l1 = await failLine('지워진 웹후크', 4000);
+    mode = 'cf';   A.alert('info', 'fcf', '앞단이 막음');    l2 = await failLine('앞단이 막음', 15000);
+    mode = 'cut';  A.alert('info', 'fcut', '연결 끊김');     l3 = await failLine('연결 끊김', 15000);
+  } finally { mode = ''; console.log = log0; }
+  assert(l1 && /HTTP 404 Unknown Webhook .*\(code 10015\)/.test(l1), `  지워진 웹후크: ${l1}`);
+  assert(l2 && /HTTP 429 Access denied \| discord\.com used Cloudflare.*\(error code 1015\).*\[cloudflare\]/.test(l2)
+    && (l2.match(/HTTP 429/g) || []).length === 4, `  앞단(클라우드플레어)이 막음 — 4번 다: ${l2}`);
+  assert(l3 && /연결 실패 \w+/.test(l3) && (l3.match(/연결 실패/g) || []).length === 4, `  연결 끊김 — 4번 다: ${l3}`);
+  assert(![l1, l2, l3].some(l => /tok123|127\.0\.0\.1/.test(l || '')), '  로그에 웹후크 주소·열쇠가 없다 (번호 1 은 비밀이 아니다)');
 }
 
 console.log('길이 제한 · 주소가 안 샌다');

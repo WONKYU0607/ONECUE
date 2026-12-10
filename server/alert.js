@@ -27,6 +27,34 @@ const raw = String(process.env.DUEL_ALERT_URL || '').trim();
 const URL_ = OK_URL.test(raw) || (TEST && TEST_URL.test(raw)) ? raw : '';
 if (raw && !URL_) console.log('[알림] DUEL_ALERT_URL 이 디스코드 웹후크 주소 꼴이 아니라 끔');
 
+// 로그에 웹후크 주소(끝에 비밀 열쇠가 붙어 있다)가 절대 안 남게 지운다
+const SECRET = URL_ ? URL_.replace(/\/$/, '').split('/').pop() : '';
+const hide = s => { s = String(s); if (URL_) s = s.split(URL_).join('(주소)'); if (SECRET) s = s.split(SECRET).join('(열쇠)'); return s; };
+/** 못 보낸 응답 하나를 짧게 — `HTTP 429 You are being rate limited. (전체 막힘, 2.5초 뒤)` ·
+ *  디스코드가 아닌 앞단(클라우드플레어)이 막은 HTML 이면 그 제목·`error code` 를 */
+function failWhy(r, txt){
+  let s = 'HTTP ' + r.status;
+  try {
+    const j = JSON.parse(txt);
+    if (j && typeof j === 'object'){
+      if (j.message) s += ' ' + j.message;
+      if (j.code != null) s += ` (code ${j.code})`;
+      if (j.global) s += ' (전체 막힘)';
+      if (j.retry_after != null) s += ` (${j.retry_after}초 뒤)`;
+      return cut(s, 200);
+    }
+  } catch { /* JSON 이 아니다 */ }
+  const html = String(txt || '');
+  const title = (html.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1];
+  const code = (html.match(/error code:?\s*(\d+)/i) || [])[1];
+  const rest = title || html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (rest) s += ' ' + rest;
+  if (code && !rest.includes(code)) s += ` (error code ${code})`;
+  const srv = r.headers && r.headers.get && r.headers.get('server');
+  if (srv) s += ` [${srv}]`;
+  return cut(s, 200);
+}
+
 export const LEVEL = {
   urgent: { tag: '[긴급]', color: 0xE53935 },
   warn:   { tag: '[주의]', color: 0xFB8C00 },
@@ -92,6 +120,9 @@ async function pump(){
       allowed_mentions: { parse: [] }          // 오류 글에 @everyone 이 섞여도 아무도 안 부른다
     };
     let done = false;
+    // [stated] **못 보냈을 때 이유를 남긴다** (2026-12-10) — "못 보냄" 한 줄만 찍혀 429(막힘)인지
+    // 연결 실패인지 알 수 없었다. 시도마다 응답 코드·디스코드가 준 말·연결 오류 이름을 모아 같이 찍는다
+    const why = [];
     for (let tryN = 0; tryN < 4 && !done; tryN++){
       const ac = new AbortController();
       const timer = setTimeout(() => ac.abort(), 8000);
@@ -99,19 +130,26 @@ async function pump(){
         const r = await fetch(URL_, { method: 'POST', headers: { 'Content-Type': 'application/json' },
                                       body: JSON.stringify(body), signal: ac.signal });
         if (r.ok){ done = true; stats.sent++; if (stats.dropped) stats.dropped = 0; break; }
+        let txt = '';
+        try { txt = await r.text(); } catch { /* 본문 없음 */ }
+        why.push(failWhy(r, txt));
         if (r.status === 429){
           // 디스코드가 "잠깐 기다려" — 알려 준 만큼 쉬고 같은 것을 다시
           let wait = 2000;
-          try { const j = await r.json(); if (j && j.retry_after) wait = Math.ceil(+j.retry_after * 1000); } catch { /* 기본값 */ }
+          try { const j = JSON.parse(txt); if (j && j.retry_after) wait = Math.ceil(+j.retry_after * 1000); } catch { /* 기본값 */ }
           await sleep(Math.min(Math.max(wait, 300), 30_000));
           continue;
         }
         if (r.status >= 400 && r.status < 500) break;    // 주소가 틀렸거나 지워진 웹후크 — 다시 해도 같다
-      } catch { /* 연결 실패 — 잠깐 뒤 다시 */ }
+      } catch (e) {
+        // 연결 실패 — 잠깐 뒤 다시
+        why.push(ac.signal.aborted ? '8초 안에 답 없음'
+          : '연결 실패 ' + ((e && e.cause && e.cause.code) || (e && e.code) || (e && e.name) || '?'));
+      }
       finally { clearTimeout(timer); }
       await sleep(1500);
     }
-    if (!done){ stats.fail++; console.log('[알림] 디스코드로 못 보냄:', m.title); }
+    if (!done){ stats.fail++; console.log('[알림] 디스코드로 못 보냄:', m.title, '—', hide(why.join(' / ') || '?')); }
     await sleep(GAP_MS);
   }
 }
