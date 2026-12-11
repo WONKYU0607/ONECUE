@@ -14,6 +14,7 @@
 // - 서버가 **아예 죽으면** 서버가 알림을 못 보낸다 → 바깥 감시(UptimeRobot)가 `/alarm` 을 5분마다 본다
 
 import fs from 'fs';
+import crypto from 'crypto';
 
 const GROUP_MS = +process.env.DUEL_ALERT_GROUP_MS || 5 * 60_000;
 const GAP_MS = 700;               // 디스코드 웹후크 한도(2초에 5통) 아래로
@@ -26,6 +27,23 @@ const TEST_URL = /^http:\/\/127\.0\.0\.1:\d+\/api\/webhooks\/\w+\/[\w-]+$/;
 const raw = String(process.env.DUEL_ALERT_URL || '').trim();
 const URL_ = OK_URL.test(raw) || (TEST && TEST_URL.test(raw)) ? raw : '';
 if (raw && !URL_) console.log('[알림] DUEL_ALERT_URL 이 디스코드 웹후크 주소 꼴이 아니라 끔');
+
+// [stated] **디스코드가 이 서버 IP를 막으면 Vercel 이 대신 보낸다** (2026-12-11 "왜 막히는지 찾아서 고쳐").
+// 원인: `HTTP 429 You are being blocked ... global rate limits (code 0)` — 웹후크는 **보내는 IP 단위로** 제한되는데
+// Render 는 나가는 IP를 지역마다 여러 서비스가 같이 써서, 남들 때문에 이 IP가 통째로 막혔다(우리는 켜질 때 한 통).
+// → 바로 보내다가 **IP 막힘**(전체 429 · 기다릴 시간이 없는 429 · 앞단 HTML · 연결 실패)이면 그 뒤 `BLOCK_MS` 동안
+//    바로 보내기를 쉬고(막힌 IP로 계속 두드리면 '잘못된 요청' 수만 늘어난다) **중계(`api/_relay.js`)** 로 보낸다.
+//    중계는 웹후크 주소로 서명해 확인한다 — 주소 자체는 안 보낸다
+// 주소를 안 주면 onecue 의 Vercel 주소. `DUEL_ALERT_RELAY=off` 로 끈다. 검사(E2E_DEBUG)에서는 준 때만
+const RELAY_DEF = 'https://onecue-lac.vercel.app/api/alert';
+const rawRelay = String(process.env.DUEL_ALERT_RELAY ?? (TEST ? '' : RELAY_DEF)).trim();
+const RELAY = URL_ && (/^https:\/\/[\w.-]+\/api\/alert$/.test(rawRelay) || (TEST && /^http:\/\/127\.0\.0\.1:\d+\/api\/alert$/.test(rawRelay)))
+  ? rawRelay : '';
+const BLOCK_MS = +process.env.DUEL_ALERT_BLOCK_MS || 10 * 60_000;
+/** 서명 열쇠 = 웹후크의 `번호/열쇠` (`api/_relay.js` 와 같은 식이어야 한다 — `alertrelay` 검사가 실제 중계로 확인) */
+const hookKey = url => { const m = String(url || '').trim().match(/\/api\/webhooks\/(\d+)\/([\w-]+)\/?$/); return m ? m[1] + '/' + m[2] : ''; };
+const KEY = hookKey(URL_);
+const signOf = (ts, body) => crypto.createHmac('sha256', KEY).update(String(ts) + '.' + body).digest('hex');
 
 // 로그에 웹후크 주소(끝에 비밀 열쇠가 붙어 있다)가 절대 안 남게 지운다
 const SECRET = URL_ ? URL_.replace(/\/$/, '').split('/').pop() : '';
@@ -62,9 +80,11 @@ export const LEVEL = {
   info:   { tag: '[알림]', color: 0x1E88E5 }
 };
 
-const stats = { sent: 0, fail: 0, dropped: 0 };
+const stats = { sent: 0, fail: 0, dropped: 0, relay: 0 };
+let directOffUntil = 0;           // 이 때까지는 바로 보내지 않고 중계로 (IP 막힘)
 export const alertOn = () => !!URL_;
-export const alertStats = () => ({ on: !!URL_, ...stats });
+/** `/health` 에 실린다 — relay: 중계로 보낸 수 · blocked: 지금 IP 막힘으로 보고 중계로 보내는 중 */
+export const alertStats = () => ({ on: !!URL_, ...stats, relayOn: !!RELAY, blocked: Date.now() < directOffUntil });
 
 // 밑줄에 붙일 서버 상태 — 서버(index.js)가 채워 준다
 let statusOf = () => ({});
@@ -108,6 +128,59 @@ function enqueue(level, title, detail){
   if (!busy) busy = pump().finally(() => { busy = null; });
 }
 
+/** 디스코드로 바로. `blocked` = 이 서버 IP가 막힌 것으로 본다 (기다리라는 시간이 없는 429 · 전체 429 · 앞단 HTML · 연결 실패) */
+async function sendDirect(json){
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 8000);
+  try {
+    const r = await fetch(URL_, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: json, signal: ac.signal });
+    if (r.ok) return { ok: true };
+    let txt = '';
+    try { txt = await r.text(); } catch { /* 본문 없음 */ }
+    const why = failWhy(r, txt);
+    if (r.status === 429){
+      // 디스코드가 "잠깐 기다려" — 알려 준 만큼 쉬고 같은 것을 다시. 기다릴 시간을 안 주면(IP 막힘) 2초
+      let j = null;
+      try { j = JSON.parse(txt); } catch { /* JSON 아님 = 앞단(클라우드플레어)이 막음 */ }
+      const ra = j && j.retry_after != null ? +j.retry_after : null;
+      const blocked = !j || !!j.global || ra == null || ra > 30;
+      return { why, blocked, wait: ra != null ? Math.ceil(ra * 1000) : 2000 };
+    }
+    if (r.status >= 400 && r.status < 500) return { why, fatal: true };
+    return { why };
+  } catch (e) {
+    return { why: ac.signal.aborted ? '8초 안에 답 없음'
+      : '연결 실패 ' + ((e && e.cause && e.cause.code) || (e && e.code) || (e && e.name) || '?'), blocked: true };
+  } finally { clearTimeout(timer); }
+}
+
+/** 중계(Vercel)로. 중계가 디스코드에 보낸 결과를 그대로 받는다 */
+async function sendRelay(json){
+  const ts = String(Math.floor(Date.now() / 1000));
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 12_000);        // Vercel 이 처음 깰 때 몇 초 걸린다
+  try {
+    const r = await fetch(RELAY, { method: 'POST', signal: ac.signal, body: json,
+      headers: { 'Content-Type': 'application/json', 'x-duel-ts': ts, 'x-duel-sig': signOf(ts, json) } });
+    if (r.ok) return { ok: true };
+    let txt = '', j = null;
+    try { txt = await r.text(); j = JSON.parse(txt); } catch { /* JSON 아님 */ }
+    if (j && j.status != null){
+      // 중계는 닿았고 디스코드가 거절 — 디스코드가 준 말 그대로
+      const why = `→ 디스코드 HTTP ${j.status}${j.why ? ' ' + j.why : ''}${j.body ? ' ' + cut(j.body, 160) : ''}`;
+      if (j.status === 429 && j.retry_after != null) return { why, wait: Math.ceil(+j.retry_after * 1000) };
+      if (j.status >= 400 && j.status < 500 && j.status !== 429) return { why, fatal: true };
+      return { why };
+    }
+    // 중계 자체가 거절 (환경변수 없음 503 · 서명 401 · 주소 404 · Vercel 보호 401)
+    const why = `HTTP ${r.status}${j && j.why ? ' ' + j.why : ' ' + cut(txt.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(), 120)}`;
+    return { why, relayBad: r.status !== 429 && r.status < 500 || r.status === 503 };
+  } catch (e) {
+    return { why: ac.signal.aborted ? '12초 안에 답 없음'
+      : '연결 실패 ' + ((e && e.cause && e.cause.code) || (e && e.code) || (e && e.name) || '?') };
+  } finally { clearTimeout(timer); }
+}
+
 async function pump(){
   while (queue.length){
     const m = queue.shift();
@@ -123,30 +196,25 @@ async function pump(){
     // [stated] **못 보냈을 때 이유를 남긴다** (2026-12-10) — "못 보냄" 한 줄만 찍혀 429(막힘)인지
     // 연결 실패인지 알 수 없었다. 시도마다 응답 코드·디스코드가 준 말·연결 오류 이름을 모아 같이 찍는다
     const why = [];
+    const json = JSON.stringify(body);
     for (let tryN = 0; tryN < 4 && !done; tryN++){
-      const ac = new AbortController();
-      const timer = setTimeout(() => ac.abort(), 8000);
-      try {
-        const r = await fetch(URL_, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                      body: JSON.stringify(body), signal: ac.signal });
-        if (r.ok){ done = true; stats.sent++; if (stats.dropped) stats.dropped = 0; break; }
-        let txt = '';
-        try { txt = await r.text(); } catch { /* 본문 없음 */ }
-        why.push(failWhy(r, txt));
-        if (r.status === 429){
-          // 디스코드가 "잠깐 기다려" — 알려 준 만큼 쉬고 같은 것을 다시
-          let wait = 2000;
-          try { const j = JSON.parse(txt); if (j && j.retry_after) wait = Math.ceil(+j.retry_after * 1000); } catch { /* 기본값 */ }
-          await sleep(Math.min(Math.max(wait, 300), 30_000));
-          continue;
-        }
-        if (r.status >= 400 && r.status < 500) break;    // 주소가 틀렸거나 지워진 웹후크 — 다시 해도 같다
-      } catch (e) {
-        // 연결 실패 — 잠깐 뒤 다시
-        why.push(ac.signal.aborted ? '8초 안에 답 없음'
-          : '연결 실패 ' + ((e && e.cause && e.cause.code) || (e && e.code) || (e && e.name) || '?'));
+      const viaRelay = !!RELAY && Date.now() < directOffUntil;
+      const r = viaRelay ? await sendRelay(json) : await sendDirect(json);
+      if (r.ok){ done = true; stats.sent++; if (viaRelay) stats.relay++; if (stats.dropped) stats.dropped = 0; break; }
+      why.push((viaRelay ? '중계 ' : '') + r.why);
+      if (!viaRelay && r.blocked && RELAY){
+        // 이 서버 IP가 막혔다 — 기다리지 않고 바로 중계로
+        if (Date.now() >= directOffUntil) console.log(`[알림] 디스코드가 이 서버 IP를 막음 — ${Math.round(BLOCK_MS / 60_000) || 1}분 동안 Vercel 중계로 보냄 (${hide(r.why)})`);
+        directOffUntil = Date.now() + BLOCK_MS;
+        continue;
       }
-      finally { clearTimeout(timer); }
+      if (viaRelay && r.relayBad){
+        // 중계가 고장(환경변수 없음·서명 안 맞음·주소 틀림) — 다음은 다시 바로 보내 본다
+        directOffUntil = 0;
+        continue;
+      }
+      if (r.wait != null){ await sleep(Math.min(Math.max(r.wait, 300), 30_000)); continue; }
+      if (r.fatal) break;                // 주소가 틀렸거나 지워진 웹후크 — 다시 해도 같다
       await sleep(1500);
     }
     if (!done){ stats.fail++; console.log('[알림] 디스코드로 못 보냄:', m.title, '—', hide(why.join(' / ') || '?')); }

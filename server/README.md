@@ -47,7 +47,15 @@ Render가 `PORT` 환경변수를 주므로 서버가 그 포트로 뜬다. 주�
 - 점수·광고 보상·계정 삭제처럼 손으로 고쳐야 할 수 있는 일에는 **계정 uid** 를 적는다
 - 안 보내는 것: 웹후크 주소, 로그인 증표, 서비스 계정 키(`FIREBASE_KEY`) 내용, 접속 IP
 - "서버 켜짐" 바로 앞에 "꺼지는 중" 이 없었다면 갑자기 꺼졌다가 다시 켜진 것이다 (메모리 초과 등)
-- `/health` 의 `alert.on` 이 `true` 면 켜진 것, `alert.fail` 이 늘면 주소가 틀린 것
+- `/health` 의 `alert.on` 이 `true` 면 켜진 것, `alert.fail` 이 늘면 못 보낸 것 (이유는 Render 로그 `디스코드로 못 보냄`)
+
+**디스코드가 이 서버 IP를 막으면 Vercel 이 대신 보낸다** (2026-12-11). 웹후크는 보내는 IP 단위로 제한되는데
+Render 는 나가는 IP를 여러 서비스가 같이 써서, 남들 때문에 막힐 수 있다(`HTTP 429 ... global rate limits (code 0)`).
+막히면 10분 동안 바로 보내기를 쉬고 `https://onecue-lac.vercel.app/api/alert`(`api/alert.js`)로 보낸다.
+- **Vercel 환경변수 `DUEL_ALERT_URL`** 에 Render 와 **같은 웹후크 주소**를 넣어야 한다 (중계가 그 주소로 서명을 확인하고 그 주소로만 보낸다)
+- 확인: 브라우저로 `https://onecue-lac.vercel.app/api/alert` → `{"on":true}`
+- `/health` 의 `alert.relay` = 중계로 보낸 수, `alert.blocked` = 지금 막혀서 중계로 보내는 중
+- 끄기: Render 환경변수 `DUEL_ALERT_RELAY=off` (다른 주소로 바꿀 때도 이 변수)
 
 **서버가 아예 죽으면 서버가 알림을 못 보낸다.** 그건 Render 의 메일 알림으로 받는다 —
 서버 Settings → Health Checks 에 `/health`, Notifications 에서 실패 알림을 켠다.
@@ -57,7 +65,8 @@ Render가 `PORT` 환경변수를 주므로 서버가 그 포트로 뜬다. 주�
 
 조절(보통은 안 건드림): `DUEL_ALERT_GROUP_MS`(묶는 시간, 기본 5분), `DUEL_MEM_MB`(메모리 한도, 기본은 컨테이너 값 또는 512).
 
-    node test/alert.test.js     # 가짜 디스코드로 진짜 서버를 띄워 알림을 확인
+    node test/alert.test.js       # 가짜 디스코드로 진짜 서버를 띄워 알림을 확인
+    node test/alertrelay.test.js  # 서버 IP가 막혔을 때 진짜 중계 코드로 보내지는지
 
 ## 구조
 
